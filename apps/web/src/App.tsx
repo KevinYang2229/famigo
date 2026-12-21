@@ -94,7 +94,13 @@ export default function App() {
         </fieldset>
 
         <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-10">
-          <div className="lg:sticky lg:top-6 lg:self-start">
+          {/* 通知原文固定在上方：捲動看候選事項時，隨時能對照原文 */}
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="通知原文"
+            className="sticky top-0 z-10 focus-visible:outline-3 focus-visible:outline-brand -mx-4 max-h-[42dvh] overflow-y-auto border-b border-line bg-page px-4 py-3 sm:-mx-6 sm:px-6 lg:top-6 lg:mx-0 lg:max-h-none lg:self-start lg:overflow-visible lg:border-0 lg:bg-transparent lg:p-0"
+          >
             <NoticeSlip
               text={notice.text}
               drafts={drafts}
@@ -107,8 +113,8 @@ export default function App() {
                 Famigo 不會照做，只整理出需要你處理的事。
               </p>
             )}
-            <p className="mt-4 text-sm leading-relaxed text-ink-soft">
-              範例通知都是虛構的。辨識結果由 Claude Haiku 5.5 事先產生，並經過規則檢查；這個示範不會上傳或保存任何資料。
+            <p className="mt-4 hidden text-sm leading-relaxed text-ink-soft lg:block">
+              {DISCLAIMER}
             </p>
           </div>
 
@@ -170,12 +176,15 @@ export default function App() {
                 onToggle={(id) => setTasks((ts) => ts.map((t) => (t.id === id ? { ...t, done: !t.done } : t)))}
               />
             )}
+            <p className="mt-8 text-sm leading-relaxed text-ink-soft lg:hidden">{DISCLAIMER}</p>
           </div>
         </div>
       </main>
     </div>
   );
 }
+
+const DISCLAIMER = "範例通知是虛構的，或由真實通知去識別後改寫。辨識結果由 Claude Haiku 5.5 事先產生，並經過規則檢查；這個示範不會上傳或保存任何資料。";
 
 function NoticeSlip({
   text,
