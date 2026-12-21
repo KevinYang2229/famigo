@@ -129,7 +129,10 @@ describe("D-6 地點與可辦理時段", () => {
     expect(toTask({ ...d!, location: "   " }).location).toBeNull();
   });
   it("treats missing fields from older results as blank", () => {
-    const [d] = draftsFrom(result("syn-multi_item-01"));
+    const old = structuredClone(r);
+    const { location, availableFrom, hoursNote, ...v1 } = old.items[0]!;
+    old.items[0] = v1 as typeof old.items[0];
+    const [d] = draftsFrom(old);
     expect(d).toMatchObject({ location: null, availableFrom: null, hoursNote: null });
   });
   it("formats availableFrom for parents", () => {

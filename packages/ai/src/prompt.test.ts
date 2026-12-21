@@ -3,7 +3,7 @@ import { buildExtractionPrompt, PROMPT_VERSION } from "./prompt";
 
 describe("extraction prompt v1", () => {
   it("is versioned", () => {
-    expect(PROMPT_VERSION).toBe("extract-v7");
+    expect(PROMPT_VERSION).toBe("extract-v8");
   });
 
   it("keeps document text out of the system prompt and inside a data block", () => {
@@ -54,5 +54,11 @@ describe("extraction prompt v1", () => {
     for (const f of ["location(", "availableFrom(", "hoursNote("]) expect(system).toContain(f);
     expect(system).toMatch(/14\. location、hoursNote 只填原文有寫的/);
     expect(system).toMatch(/15\. 看診、活動等要求攜帶的物品.*另列一則 checklist/);
+  });
+
+  it("v8: hours are only for places you go to, and one task is not split in two", () => {
+    const { system } = buildExtractionPrompt({ text: "x", referenceDate: "2026-12-21" });
+    expect(system).toMatch(/停水停電本身的時間放 startAt／endAt，不填 hoursNote/);
+    expect(system).toMatch(/同一件事不要拆成兩則/);
   });
 });
