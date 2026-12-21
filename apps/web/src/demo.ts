@@ -23,6 +23,10 @@ export interface Draft {
   hints: Hint[];
   /** D-8：已延期、新日期還沒公布 */
   waitingNewDate: boolean;
+  /** D-6：地點（家長可改）、從何時起可辦理、營業時段 */
+  location: string | null;
+  availableFrom: string | null;
+  hoursNote: string | null;
 }
 
 export interface Task {
@@ -35,6 +39,9 @@ export interface Task {
   entries: string[];
   /** D-8：已延期、新日期還沒公布（家長填了日期就不算） */
   waitingNewDate: boolean;
+  location: string | null;
+  availableFrom: string | null;
+  hoursNote: string | null;
   done: boolean;
 }
 
@@ -88,6 +95,10 @@ export function draftsFrom(result: ExtractionResult): Draft[] {
     entries: item.type === "checklist" ? item.entries : [],
     hints: hintsFor(item, result.warnings),
     waitingNewDate: !itemDate(item) && waitingForNewDate(item.evidence) !== null,
+    location: item.location ?? null,
+    availableFrom: item.availableFrom ?? null,
+    // 活動已有開始時間時，hoursNote 多半只是活動時段（例如停水 9–16 時），不是營業時間，不重複顯示
+    hoursNote: item.type === "event" && itemTime(item) ? null : (item.hoursNote ?? null),
   }));
 }
 
@@ -103,6 +114,9 @@ export function toTask(d: Draft): Task {
     amountMinor: d.amountMinor,
     entries: d.entries,
     waitingNewDate: d.waitingNewDate && !d.date,
+    location: d.location?.trim() || null,
+    availableFrom: d.availableFrom,
+    hoursNote: d.hoursNote,
     done: false,
   };
 }
@@ -156,3 +170,9 @@ export function formatDate(iso: string, today?: string): string {
 }
 
 export const TYPE_LABEL: Record<ItemType, string> = { payment: "繳費", event: "行程", checklist: "準備" };
+
+/** D-6：「12/22（二）12:00 起」；只有日期時不寫時間。 */
+export function formatAvailableFrom(v: string, today?: string): string {
+  const date = formatDate(v.slice(0, 10), today);
+  return v.length > 10 ? `${date}${v.slice(11, 16)} 起` : `${date}起`;
+}

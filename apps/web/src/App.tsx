@@ -6,6 +6,7 @@ import data from "./demo-data.json";
 import {
   draftsFrom,
   evidenceRanges,
+  formatAvailableFrom,
   formatDate,
   groupTasks,
   TYPE_LABEL,
@@ -416,6 +417,34 @@ function CandidateCard({
         )}
       </div>
 
+      <div className={`mt-3 ${d.include ? "" : "opacity-60"}`}>
+        <Field label="地點" htmlFor={`${id}-location`}>
+          <input
+            id={`${id}-location`}
+            value={d.location ?? ""}
+            onChange={(e) => onChange({ location: e.target.value || null })}
+            placeholder="原文沒寫地點"
+            className="min-h-11 w-full rounded-lg border border-line bg-white px-3"
+          />
+        </Field>
+        {(d.availableFrom || d.hoursNote) && (
+          <dl className="mt-2 space-y-1 text-[0.95rem]">
+            {d.availableFrom && (
+              <div className="flex gap-2">
+                <dt className="shrink-0 text-ink-soft">可以辦理</dt>
+                <dd>{formatAvailableFrom(d.availableFrom, TODAY)}</dd>
+              </div>
+            )}
+            {d.hoursNote && (
+              <div className="flex gap-2">
+                <dt className="shrink-0 text-ink-soft">營業時間</dt>
+                <dd className="min-w-0">{d.hoursNote}</dd>
+              </div>
+            )}
+          </dl>
+        )}
+      </div>
+
       {d.type === "checklist" && d.entries.length > 0 && (
         <ul className="mt-3 flex flex-wrap gap-2" aria-label="要準備的東西">
           {d.entries.map((e) => (
@@ -500,9 +529,12 @@ function TaskList({ tasks, onToggle }: { tasks: Task[]; onToggle: (id: string) =
                       <span>{TYPE_LABEL[t.type]}</span>
                       {t.date && <span>{formatDate(t.date, TODAY)}{t.time ? ` ${t.time}` : ""}</span>}
                       {t.waitingNewDate && <span>已延期，收到新通知再填日期</span>}
+                      {t.location && <span>{t.location}</span>}
+                      {t.availableFrom && <span>{formatAvailableFrom(t.availableFrom, TODAY)}可辦理</span>}
                       {t.amountMinor != null && <span>{formatTwd(t.amountMinor)}</span>}
                       {t.entries.length > 0 && <span>{t.entries.join("、")}</span>}
                     </p>
+                    {t.hoursNote && <p className="mt-0.5 text-sm text-ink-soft">營業時間：{t.hoursNote}</p>}
                   </div>
                 </li>
               ))}

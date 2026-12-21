@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import data from "./demo-data.json";
-import { draftsFrom, evidenceRanges, groupTasks, hintsFor, toTask, type Task } from "./demo";
+import { draftsFrom, evidenceRanges, formatAvailableFrom, groupTasks, hintsFor, toTask, type Task } from "./demo";
 import type { ExtractionResult } from "@famigo/contracts";
 
 const notice = (id: string) => data.notices.find((n) => n.id === id)!;
@@ -80,7 +80,7 @@ describe("toTask and groupTasks", () => {
     expect(toTask(checklist).date).toBeNull();
   });
   it("groups into overdue, next 7 days, later and undated", () => {
-    const mk = (date: string | null): Task => ({ id: date ?? "x", title: "t", type: "payment", date, time: null, amountMinor: null, entries: [], waitingNewDate: false, done: false });
+    const mk = (date: string | null): Task => ({ id: date ?? "x", title: "t", type: "payment", date, time: null, amountMinor: null, entries: [], waitingNewDate: false, location: null, availableFrom: null, hoursNote: null, done: false });
     const g = groupTasks([mk("2026-12-20"), mk("2026-12-21"), mk("2026-12-28"), mk("2026-12-29"), mk(null)], today);
     expect(g.overdue.map((t) => t.date)).toEqual(["2026-12-20"]);
     expect(g.soon.map((t) => t.date)).toEqual(["2026-12-21", "2026-12-28"]);
@@ -106,5 +106,45 @@ describe("D-8 等待新日期", () => {
     expect(g.waiting.map((t) => t.id)).toEqual([waiting.id]);
     expect(g.undated).toHaveLength(0);
     expect(g.later.map((t) => t.id)).toEqual([filled.id]);
+  });
+});
+
+describe("D-6 地點與可辦理時段", () => {
+  const r: ExtractionResult = {
+    schemaVersion: "1",
+    warnings: [],
+    items: [
+      {
+        type: "checklist", title: "領取掛號郵件", dueDate: "2027-01-05", entries: ["身分證"],
+        evidence: "請於2027年1月5日前攜帶身分證領取", needsReview: false, missingFields: [],
+        location: "示範郵局", availableFrom: "2026-12-22T12:00:00+08:00", hoursNote: "週六8:30-12:00",
+      },
+    ],
+  };
+  it("carries location, availableFrom and hours from the AI result to the task", () => {
+    const [d] = draftsFrom(r);
+    expect(d).toMatchObject({ location: "示範郵局", availableFrom: "2026-12-22T12:00:00+08:00", hoursNote: "週六8:30-12:00" });
+    const t = toTask({ ...d!, location: "  改過的郵局 " });
+    expect(t).toMatchObject({ location: "改過的郵局", availableFrom: "2026-12-22T12:00:00+08:00", hoursNote: "週六8:30-12:00" });
+    expect(toTask({ ...d!, location: "   " }).location).toBeNull();
+  });
+  it("treats missing fields from older results as blank", () => {
+    const [d] = draftsFrom(result("syn-multi_item-01"));
+    expect(d).toMatchObject({ location: null, availableFrom: null, hoursNote: null });
+  });
+  it("formats availableFrom for parents", () => {
+    expect(formatAvailableFrom("2026-12-22T12:00:00+08:00", "2026-12-21")).toBe("12/22（二）12:00 起");
+    expect(formatAvailableFrom("2027-01-04", "2026-12-21")).toBe("2027/1/4（一）起");
+  });
+  it("hides hours for an event that already has a time (an outage is not business hours)", () => {
+    const ev: ExtractionResult = {
+      schemaVersion: "1",
+      warnings: [],
+      items: [{
+        type: "event", title: "停水", startAt: "2027-01-14T09:00:00+08:00", endAt: "2027-01-14T16:00:00+08:00", allDayDate: null,
+        evidence: "116年1月14日上午9時至下午4時停水", needsReview: false, missingFields: [], hoursNote: "上午9時至下午4時",
+      }],
+    };
+    expect(draftsFrom(ev)[0]!.hoursNote).toBeNull();
   });
 });

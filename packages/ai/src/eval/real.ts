@@ -21,6 +21,10 @@ const ExpectedItemSchema = z
     amountMinor: z.number().int().nonnegative().nullable().optional(),
     entries: z.array(z.string().min(1)).optional(),
     mustReview: z.boolean(),
+    /** D-6：有標註才評分 */
+    location: z.string().min(1).nullable().optional(),
+    availableFrom: z.string().nullable().optional(),
+    hoursNote: z.string().min(1).nullable().optional(),
   })
   .strict();
 

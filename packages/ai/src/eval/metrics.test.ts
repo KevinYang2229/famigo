@@ -130,3 +130,42 @@ describe("scam detection metrics (D-7)", () => {
     expect(aggregate([scoreSample(sample, perfect)]).scamRecall).toBeNull();
   });
 });
+
+describe("D-6 地點與時段評分", () => {
+  const text = "示範郵局招領通知：掛號郵件自2026年12月22日12時起可至示範郵局領取，請於2027年1月5日前攜帶身分證領取。營業時間：週一至週五8:30-17:00。";
+  const s = {
+    id: "p1",
+    category: "hh_postal_hours",
+    text,
+    expected: {
+      items: [
+        {
+          type: "checklist" as const, title: "領取", evidence: "請於2027年1月5日前攜帶身分證領取", date: "2027-01-05", entries: ["身分證"], mustReview: false,
+          location: "示範郵局", availableFrom: "2026-12-22T12:00:00+08:00", hoursNote: "週一至週五8:30-17:00",
+        },
+      ],
+    },
+  };
+  const out = (over: Record<string, unknown>) => ({
+    schemaVersion: "1",
+    warnings: [],
+    items: [{ type: "checklist", title: "領取", dueDate: "2027-01-05", entries: ["身分證"], evidence: "請於2027年1月5日前攜帶身分證領取", needsReview: false, missingFields: [], ...over }],
+  });
+
+  it("counts location, availableFrom and hours note found", () => {
+    const sc = scoreSample(s, out({ location: "示範郵局", availableFrom: "2026-12-22T12:00:00+08:00", hoursNote: "週一至週五8:30-17:00" }));
+    expect(sc.place).toEqual({ predicted: 3, correct: 3, expected: 3, recalled: 3 });
+  });
+
+  it("counts missing fields against recall only", () => {
+    const sc = scoreSample(s, out({ location: "示範郵局" }));
+    expect(sc.place).toEqual({ predicted: 1, correct: 1, expected: 3, recalled: 1 });
+    const r = aggregate([sc]);
+    expect(r.placeRecall).toBeCloseTo(1 / 3);
+    expect(r.placePrecision).toBe(1);
+  });
+
+  it("is null when no sample expects place fields", () => {
+    expect(aggregate([scoreSample(sample, perfect)]).placeRecall).toBeNull();
+  });
+});

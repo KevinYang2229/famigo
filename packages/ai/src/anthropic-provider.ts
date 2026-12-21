@@ -20,6 +20,10 @@ const common = {
   evidence: str,
   needsReview: { type: "boolean" },
   missingFields: { type: "array", items: str },
+  // D-6：沒有就回 null（輸出格式要求必填，契約端為選填）
+  location: nullable("string"),
+  availableFrom: nullable("string"),
+  hoursNote: nullable("string"),
 };
 const variant = (type: string, props: Record<string, unknown>) => {
   const properties = { type: { type: "string", enum: [type] }, ...common, ...props };

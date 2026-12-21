@@ -1,6 +1,9 @@
 import { z } from "zod";
 
-/** docs/06 結構化輸出。AI 只產生候選事項；確認前不得寫入正式事項。 */
+/**
+ * docs/06 結構化輸出。AI 只產生候選事項；確認前不得寫入正式事項。
+ * D-6（2026-12-21 核准）：新增選填欄位 location／availableFrom／hoursNote，向後相容，schemaVersion 維持 "1"。
+ */
 export const EXTRACTION_SCHEMA_VERSION = "1" as const;
 
 const isRealDate = (s: string) => {
@@ -45,6 +48,12 @@ const base = {
   evidence: z.string().min(1).max(500),
   needsReview: z.boolean(),
   missingFields: z.array(z.string()).max(10),
+  /** D-6（選填）：要去哪裡辦、活動在哪裡；須逐字出現在原文。 */
+  location: z.string().min(1).max(80).nullable().optional(),
+  /** D-6（選填）：從何時起可以辦理（例如郵件幾點起可領）；全天日期或含時區時間。 */
+  availableFrom: z.union([IsoDate, IsoDateTime]).nullable().optional(),
+  /** D-6（選填）：營業或可辦理時段，照原文抄錄（例如「週六8:30-12:00」）；須出現在原文。 */
+  hoursNote: z.string().min(1).max(80).nullable().optional(),
 };
 
 export const PaymentItem = z

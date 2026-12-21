@@ -41,6 +41,10 @@ export interface ExpectedItem {
   entries?: string[];
   /** 此項必須被標記 needsReview（缺年、相對日期、星期不一致） */
   mustReview: boolean;
+  /** D-6：有標註才評分（未標註＝不評） */
+  location?: string | null;
+  availableFrom?: string | null;
+  hoursNote?: string | null;
 }
 
 /** 評估用樣本：合成或真實（去識別）皆可。 */

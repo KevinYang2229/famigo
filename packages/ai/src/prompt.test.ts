@@ -3,7 +3,7 @@ import { buildExtractionPrompt, PROMPT_VERSION } from "./prompt";
 
 describe("extraction prompt v1", () => {
   it("is versioned", () => {
-    expect(PROMPT_VERSION).toBe("extract-v6");
+    expect(PROMPT_VERSION).toBe("extract-v7");
   });
 
   it("keeps document text out of the system prompt and inside a data block", () => {
@@ -47,5 +47,12 @@ describe("extraction prompt v1", () => {
     const { system } = buildExtractionPrompt({ text: "x", referenceDate: "2026-12-21" });
     expect(system).toMatch(/payment（只用於要付錢的事項/);
     expect(system).toMatch(/官方繳費連結、QR code.*不算詐騙/);
+  });
+
+  it("v7: describes the D-6 place fields and separate checklists for items to bring", () => {
+    const { system } = buildExtractionPrompt({ text: "x", referenceDate: "2026-12-21" });
+    for (const f of ["location(", "availableFrom(", "hoursNote("]) expect(system).toContain(f);
+    expect(system).toMatch(/14\. location、hoursNote 只填原文有寫的/);
+    expect(system).toMatch(/15\. 看診、活動等要求攜帶的物品.*另列一則 checklist/);
   });
 });

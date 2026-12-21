@@ -105,4 +105,48 @@ describe("ExtractionResultSchema (docs/06 結構化輸出)", () => {
     };
     expect(ExtractionResultSchema.safeParse(r).success).toBe(false);
   });
+
+  describe("D-6 地點與可辦理時段（選填，向後相容）", () => {
+    const postal = {
+      schemaVersion: "1",
+      items: [
+        {
+          type: "checklist",
+          title: "領取掛號郵件",
+          dueDate: "2027-01-05",
+          entries: ["身分證", "印章"],
+          evidence: "請於116年1月5日前攜帶身分證、印章至示範郵局領取",
+          needsReview: false,
+          missingFields: [],
+          location: "示範郵局",
+          availableFrom: "2026-12-22T12:00:00+08:00",
+          hoursNote: "週一至週五8:30-17:00，週六8:30-12:00",
+        },
+      ],
+      warnings: [],
+    };
+    it("accepts location, availableFrom and hoursNote", () => {
+      expect(ExtractionResultSchema.parse(postal)).toEqual(postal);
+    });
+    it("still accepts v1 output without the new fields", () => {
+      expect(ExtractionResultSchema.safeParse(docExample).success).toBe(true);
+    });
+    it("accepts a date-only availableFrom and nulls", () => {
+      const r = structuredClone(postal) as any;
+      r.items[0].availableFrom = "2026-12-22";
+      expect(ExtractionResultSchema.safeParse(r).success).toBe(true);
+      r.items[0].availableFrom = null;
+      r.items[0].location = null;
+      r.items[0].hoursNote = null;
+      expect(ExtractionResultSchema.safeParse(r).success).toBe(true);
+    });
+    it("rejects an invalid availableFrom and overlong text", () => {
+      const r = structuredClone(postal) as any;
+      r.items[0].availableFrom = "12/22 12時";
+      expect(ExtractionResultSchema.safeParse(r).success).toBe(false);
+      const r2 = structuredClone(postal) as any;
+      r2.items[0].location = "很".repeat(81);
+      expect(ExtractionResultSchema.safeParse(r2).success).toBe(false);
+    });
+  });
 });

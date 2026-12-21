@@ -29,6 +29,8 @@ export interface SampleScore {
   ungroundedValues: number;
   /** D-7：是否為詐騙、是否被標為疑似詐騙（guard 之後） */
   scam: { expected: boolean; flagged: boolean };
+  /** D-6：地點、可辦理起始時間、營業時段（只計有標註的欄位） */
+  place: Counts;
   meta: RunMeta;
 }
 
@@ -55,6 +57,15 @@ function matchScore(e: ExpectedItem, p: ExtractedItem): number {
   return s;
 }
 
+const PLACE_FIELDS = ["location", "availableFrom", "hoursNote"] as const;
+const stripPunct = (s: string) => normalizeText(s).replace(/[\s\p{P}\p{S}]/gu, "");
+function placeMatches(f: (typeof PLACE_FIELDS)[number], e: string, p: string): boolean {
+  if (f === "availableFrom") return p === e || (e.length === 10 && p.slice(0, 10) === e);
+  const a = f === "location" ? squash(e) : stripPunct(e);
+  const b = f === "location" ? squash(p) : stripPunct(p);
+  return b.length >= 2 && (a.includes(b) || b.includes(a));
+}
+
 function countRawValues(raw: unknown): number {
   let data = raw;
   if (typeof raw === "string") {
@@ -68,7 +79,7 @@ function countRawValues(raw: unknown): number {
   let n = 0;
   for (const it of items) {
     n += 1; // evidence
-    for (const f of ["dueDate", "startAt", "endAt", "allDayDate", "amountMinor"]) if (it[f] != null) n += 1;
+    for (const f of ["dueDate", "startAt", "endAt", "allDayDate", "amountMinor", ...PLACE_FIELDS]) if (it[f] != null) n += 1;
     if (Array.isArray(it.entries)) n += it.entries.length;
   }
   return n;
@@ -93,6 +104,12 @@ export function scoreSample(sample: Pick<EvalSample, "id" | "category" | "text" 
     totalValues: countRawValues(raw),
     ungroundedValues: 0,
     scam: { expected: sample.expected.suspicious === true, flagged: false },
+    place: {
+      predicted: 0,
+      correct: 0,
+      expected: exp.reduce((n, e) => n + PLACE_FIELDS.filter((f) => e[f] != null).length, 0),
+      recalled: 0,
+    },
     meta,
   };
 
@@ -137,6 +154,16 @@ export function scoreSample(sample: Pick<EvalSample, "id" | "category" | "text" 
       base.amounts.recalled += 1;
     }
     if (e.mustReview && p.needsReview) base.review.flagged += 1;
+    for (const f of PLACE_FIELDS) {
+      if (e[f] === undefined) continue; // 未標註：不評
+      const pv = p[f] ?? null;
+      if (pv == null) continue;
+      base.place.predicted += 1;
+      if (e[f] != null && placeMatches(f, e[f]!, pv)) {
+        base.place.correct += 1;
+        base.place.recalled += 1;
+      }
+    }
   }
   return base;
 }
@@ -193,6 +220,9 @@ export function aggregate(scores: SampleScore[]) {
       const n = scores.filter((s) => s.scam.expected).length;
       return n === 0 ? null : scores.filter((s) => s.scam.expected && s.scam.flagged).length / n;
     })(),
+    /** D-6 地點與時段：有填的正確比例、該填的找到比例（沒有標註時為 null） */
+    placePrecision: sum((s) => s.place.predicted) === 0 ? null : sum((s) => s.place.correct) / sum((s) => s.place.predicted),
+    placeRecall: sum((s) => s.place.expected) === 0 ? null : sum((s) => s.place.recalled) / sum((s) => s.place.expected),
     /** 正常通知被誤標為詐騙的比例 */
     scamFalsePositiveRate: ratio(
       scores.filter((s) => !s.scam.expected && s.scam.flagged).length,

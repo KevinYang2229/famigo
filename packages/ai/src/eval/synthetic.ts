@@ -241,7 +241,16 @@ export function oracleOutput(sample: SyntheticSample) {
     schemaVersion: "1",
     warnings: [],
     items: sample.expected.items.map((e) => {
-      const common = { title: e.title, evidence: e.evidence.replace(/。$/, ""), needsReview: e.mustReview, missingFields: [] as string[] };
+      const common = {
+        title: e.title,
+        evidence: e.evidence.replace(/。$/, ""),
+        needsReview: e.mustReview,
+        missingFields: [] as string[],
+        // D-6：有標註才輸出
+        ...(e.location !== undefined ? { location: e.location } : {}),
+        ...(e.availableFrom !== undefined ? { availableFrom: e.availableFrom } : {}),
+        ...(e.hoursNote !== undefined ? { hoursNote: e.hoursNote } : {}),
+      };
       const date = e.dateMayBeNull && e.mustReview && sample.category === "relative_date" ? null : e.date;
       if (e.type === "payment")
         return { type: "payment", ...common, dueDate: date, amountMinor: e.amountMinor ?? null, currency: "TWD" };

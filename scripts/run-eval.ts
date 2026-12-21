@@ -82,6 +82,8 @@ console.table({
   avgCer: { value: pct(report.avgCer), pass: "(info)" },
   scamRecall: { value: pct(report.scamRecall), pass: "(info)" },
   scamFalsePositiveRate: { value: pct(report.scamFalsePositiveRate), pass: "(info)" },
+  placePrecision: { value: pct(report.placePrecision), pass: "(info)" },
+  placeRecall: { value: pct(report.placeRecall), pass: "(info)" },
 });
 if (Object.keys(byVariant).length) {
   console.table(

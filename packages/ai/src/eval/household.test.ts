@@ -8,10 +8,10 @@ const samples = generateHouseholdSamples();
 const WD = "日一二三四五六";
 
 describe("household samples (D-5 家用通知)", () => {
-  it("has 51 samples across 11 categories with unique ids, 16 of them scams", () => {
-    expect(samples).toHaveLength(51);
-    expect(new Set(samples.map((s) => s.id)).size).toBe(51);
-    expect(new Set(samples.map((s) => s.category)).size).toBe(11);
+  it("has 54 samples across 12 categories with unique ids, 16 of them scams", () => {
+    expect(samples).toHaveLength(54);
+    expect(new Set(samples.map((s) => s.id)).size).toBe(54);
+    expect(new Set(samples.map((s) => s.category)).size).toBe(12);
     expect(samples.filter((s) => s.expected.suspicious)).toHaveLength(16);
   });
 
@@ -44,6 +44,8 @@ describe("household samples (D-5 家用通知)", () => {
   it("scores 100% when the output equals the labels (oracle)", () => {
     const r = aggregate(samples.map((s) => scoreSample(s, oracleOutput(s as unknown as SyntheticSample))));
     expect(r.itemF1).toBe(1);
+    expect(r.placePrecision).toBe(1); // D-6
+    expect(r.placeRecall).toBe(1);
     expect(r.ungroundedRate).toBe(0);
   });
 
@@ -64,5 +66,16 @@ describe("household samples (D-5 家用通知)", () => {
       expect(s.expected.items[0]!.date).toBeNull();
       expect(s.expected.items[0]!.mustReview).toBe(true);
     }
+  });
+
+  it("D-6: location and hours labels appear verbatim; a yearless start date is labeled blank", () => {
+    const labeled = samples.flatMap((s) => s.expected.items.map((e) => ({ s, e })));
+    for (const { s, e } of labeled) {
+      if (e.location) expect(s.text, s.id).toContain(e.location);
+      if (e.hoursNote) expect(s.text, s.id).toContain(e.hoursNote);
+    }
+    const ph = samples.filter((s) => s.category === "hh_postal_hours");
+    expect(ph).toHaveLength(3);
+    expect(ph.map((s) => s.expected.items[0]!.availableFrom)).toEqual(["2026-12-22T12:00:00+08:00", "2027-01-04T09:00:00+08:00", null]);
   });
 });

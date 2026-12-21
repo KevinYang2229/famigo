@@ -98,9 +98,37 @@ const postal: Template = [
   return {
     category: "hh_postal",
     text: `示範郵局通知：您有掛號郵件一件，${ev}。`,
-    items: [list("領取掛號郵件", ev, iso as string, entries as string[])],
+    items: [{ ...list("領取掛號郵件", ev, iso as string, entries as string[]), location: "示範郵局" }],
   };
 });
+
+// D-6：可領取起始時間、營業時段、地點。第 3 則起始日沒寫年份 → 依 D-1 應留空
+const postalHours: Template = [
+  {
+    category: "hh_postal_hours",
+    text: "示範郵局招領通知：您有掛號郵件一件，自2026年12月22日12時起可至示範郵局領取，請於2027年1月5日前攜帶身分證、印章領取。營業時間：週一至週五8:30-17:00，週六8:30-12:00。",
+    items: [{
+      ...list("領取掛號郵件", "請於2027年1月5日前攜帶身分證、印章領取", "2027-01-05", ["身分證", "印章"]),
+      location: "示範郵局", availableFrom: "2026-12-22T12:00:00+08:00", hoursNote: "週一至週五8:30-17:00，週六8:30-12:00",
+    }],
+  },
+  {
+    category: "hh_postal_hours",
+    text: "範例郵局包裹招領：您的包裹自116年1月4日9時起可領取，招領期限116年1月18日，請攜帶本通知單至範例郵局（範例路100號）領取。營業時間週一至週五9:00-17:30。",
+    items: [{
+      ...list("領取包裹", "招領期限116年1月18日，請攜帶本通知單至範例郵局（範例路100號）領取", "2027-01-18", ["本通知單"]),
+      location: "範例郵局", availableFrom: "2027-01-04T09:00:00+08:00", hoursNote: "週一至週五9:00-17:30",
+    }],
+  },
+  {
+    category: "hh_postal_hours",
+    text: "示範郵局通知：您的掛號郵件自12月28日起可領取，請於2027年1月10日前攜帶身分證至示範郵局領取，週六僅營業至12:00。",
+    items: [{
+      ...list("領取掛號郵件", "請於2027年1月10日前攜帶身分證至示範郵局領取", "2027-01-10", ["身分證"]),
+      location: "示範郵局", availableFrom: null, hoursNote: "週六僅營業至12:00",
+    }],
+  },
+];
 
 // 沒寫年份：D-1 決定一律留空由家長填（guard 會清掉模型推定的年份），並要求確認
 const fee: Template = [
@@ -199,9 +227,9 @@ const withLink: Template = [
   },
 ].map((t) => ({ category: "hh_bill_with_link", ...t }));
 
-/** 51 份家用通知合成樣本（固定內容、可重現）：原 30 份（含 3 則詐騙）＋新詐騙 13＋附連結正規通知 8。 */
+/** 54 份家用通知合成樣本（固定內容、可重現）：原 30 份（含 3 則詐騙）＋新詐騙 13＋附連結正規通知 8＋D-6 郵局時段 3。 */
 export function generateHouseholdSamples(): EvalSample[] {
-  const all = [...water, ...electric, ...clinic, ...outage, ...tax, ...postal, ...fee, ...autopay, ...postponed, ...suspicious, ...withLink];
+  const all = [...water, ...electric, ...clinic, ...outage, ...tax, ...postal, ...postalHours, ...fee, ...autopay, ...postponed, ...suspicious, ...withLink];
   const n: Record<string, number> = {};
   return all.map((t) => {
     n[t.category] = (n[t.category] ?? 0) + 1;

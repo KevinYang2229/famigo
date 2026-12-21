@@ -1,4 +1,5 @@
 import {
+  ExtractedItem as ExtractedItemSchema,
   ExtractionResultSchema,
   type ExtractedItem,
   type ExtractionResult,
@@ -71,11 +72,23 @@ export function guardExtraction(raw: unknown, sourceText: string): GuardOutcome 
       return { ok: false, error: "INVALID_JSON", detail: String(e) };
     }
   }
+  // 個別事項格式錯（例如清單是空的）只丟掉那一則；外層格式錯仍整份拒絕
+  const issues: GuardIssue[] = [];
+  let keptIdx: number[] | null = null;
+  const rawItems = (data as { items?: unknown })?.items;
+  if (Array.isArray(rawItems) && !ExtractionResultSchema.safeParse(data).success) {
+    keptIdx = [];
+    rawItems.forEach((it, i) => {
+      if (ExtractedItemSchema.safeParse(it).success) keptIdx!.push(i);
+      else issues.push({ itemIndex: i, code: "UNGROUNDED_VALUE", field: "schema", message: "事項格式不符，已移除此項" });
+    });
+    data = { ...(data as object), items: keptIdx.map((i) => rawItems[i]) };
+  }
   const parsed = ExtractionResultSchema.safeParse(data);
   if (!parsed.success) return { ok: false, error: "SCHEMA_MISMATCH", detail: parsed.error.message };
+  const origIdx = (i: number) => (keptIdx ? keptIdx[i]! : i);
 
   const src = squash(sourceText);
-  const issues: GuardIssue[] = [];
   const warnings: Warn[] = [...parsed.data.warnings];
   const items: ExtractedItem[] = [];
 
@@ -104,19 +117,19 @@ export function guardExtraction(raw: unknown, sourceText: string): GuardOutcome 
       const reordered = fragments.length >= 2 && fragments.every((f) => src.includes(f));
       const repunctuated = stripPunct(ev).length >= 4 && stripPunct(src).includes(stripPunct(ev));
       if (!reordered && !repunctuated) {
-        issues.push({ itemIndex: idx, code: "UNGROUNDED_VALUE", field: "evidence", message: "原文依據不在輸入中，已移除此項" });
+        issues.push({ itemIndex: origIdx(idx), code: "UNGROUNDED_VALUE", field: "evidence", message: "原文依據不在輸入中，已移除此項" });
         return;
       }
       item.needsReview = true;
     }
     if (looksLikeInstruction(item.evidence)) {
-      issues.push({ itemIndex: idx, code: "INSTRUCTION_IGNORED", field: "evidence", message: "依據為文件內的指令文字，已移除此項" });
+      issues.push({ itemIndex: origIdx(idx), code: "INSTRUCTION_IGNORED", field: "evidence", message: "依據為文件內的指令文字，已移除此項" });
       warn("INSTRUCTION_IGNORED", "文件含疑似指令文字，已忽略", item.evidence);
       return;
     }
 
     if (suspicious) {
-      issues.push({ itemIndex: idx, code: "SUSPICIOUS_MESSAGE", message: "疑似詐騙訊息，不建立事項" });
+      issues.push({ itemIndex: origIdx(idx), code: "SUSPICIOUS_MESSAGE", message: "疑似詐騙訊息，不建立事項" });
       return;
     }
 
@@ -124,7 +137,7 @@ export function guardExtraction(raw: unknown, sourceText: string): GuardOutcome 
       (item as Record<string, unknown>)[field] = null;
       if (!item.missingFields.includes(field)) item.missingFields.push(field);
       item.needsReview = true;
-      issues.push({ itemIndex: idx, code: "UNGROUNDED_VALUE", field, message });
+      issues.push({ itemIndex: origIdx(idx), code: "UNGROUNDED_VALUE", field, message });
       warn("UNGROUNDED_VALUE", `${item.title}：${message}`, item.evidence);
     };
 
@@ -209,13 +222,48 @@ export function guardExtraction(raw: unknown, sourceText: string): GuardOutcome 
       if (kept.some((e) => !ev.includes(squash(e)))) item.needsReview = true;
       if (kept.length !== item.entries.length) {
         item.needsReview = true;
-        issues.push({ itemIndex: idx, code: "UNGROUNDED_VALUE", field: "entries", message: "部分準備項目不在原文中，已移除" });
+        issues.push({ itemIndex: origIdx(idx), code: "UNGROUNDED_VALUE", field: "entries", message: "部分準備項目不在原文中，已移除" });
       }
       if (kept.length === 0) {
-        issues.push({ itemIndex: idx, code: "UNGROUNDED_VALUE", field: "entries", message: "清單沒有可依據的項目，已移除此項" });
+        issues.push({ itemIndex: origIdx(idx), code: "UNGROUNDED_VALUE", field: "entries", message: "清單沒有可依據的項目，已移除此項" });
         return;
       }
       item.entries = kept;
+    }
+
+    // D-6 地點與營業時段：須出現在原文（可在依據之外）；只差標點的保留但需確認
+    for (const f of ["location", "hoursNote"] as const) {
+      const v = item[f];
+      if (v == null) continue;
+      if (src.includes(squash(v))) continue;
+      if (stripPunct(v).length >= 2 && stripPunct(src).includes(stripPunct(v))) {
+        item.needsReview = true;
+        continue;
+      }
+      ungrounded(f, f === "location" ? "地點在原文中找不到" : "營業時段在原文中找不到");
+    }
+
+    // D-6 可辦理起始時間：日期須在原文中（含年份，D-1）；時間在同一句找不到就只留日期
+    if (item.availableFrom != null) {
+      const v = item.availableFrom;
+      const [y, mo, d] = v.slice(0, 10).split("-").map(Number) as [number, number, number];
+      const hit = findDateMentions(compactForParsing(sourceText)).find((m) => m.month === mo && m.day === d);
+      if (!hit || (hit.year !== null && hit.year !== y)) {
+        ungrounded("availableFrom", "可辦理起始日期在原文中找不到");
+      } else if (hit.year === null) {
+        item.availableFrom = null;
+        item.needsReview = true;
+        warn("MISSING_YEAR", "原文未寫年份，可辦理起始日期留空，請家長填寫", hit.raw);
+      } else if (v.length > 10) {
+        const h = Number(v.slice(11, 13));
+        const mm = v.slice(14, 16);
+        const hours = [String(h), String(h).padStart(2, "0"), ...(h > 12 ? [String(h - 12)] : [])];
+        const timeRe = new RegExp(`(?<!\\d)(?:${hours.join("|")})(?:時|點|:${mm})`);
+        if (!timeRe.test(sentenceAround(src, squash(hit.raw)))) {
+          item.availableFrom = v.slice(0, 10);
+          item.needsReview = true;
+        }
+      }
     }
 
     // 必要欄位缺漏

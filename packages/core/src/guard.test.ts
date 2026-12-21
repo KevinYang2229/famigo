@@ -23,6 +23,21 @@ describe("guardExtraction (AI 輸出防線)", () => {
     expect(guardExtraction({ schemaVersion: "2", items: [], warnings: [] }, SRC).ok).toBe(false);
   });
 
+  it("drops only the malformed item and keeps the rest (one bad item must not lose the whole notice)", () => {
+    const empty = { type: "checklist", title: "領取", dueDate: null, entries: [], evidence: "請攜帶水壺、餐盒、雨具", needsReview: false, missingFields: [] };
+    const good = { type: "checklist", title: "攜帶", dueDate: null, entries: ["水壺"], evidence: "請攜帶水壺、餐盒、雨具", needsReview: false, missingFields: [] };
+    const r = guardExtraction(wrap(empty, good), SRC);
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.result.items).toHaveLength(1);
+    expect((r.result.items[0] as any).entries).toEqual(["水壺"]);
+    expect(r.issues).toContainEqual(expect.objectContaining({ itemIndex: 0, field: "schema" }));
+  });
+
+  it("still rejects a malformed root", () => {
+    expect(guardExtraction({ schemaVersion: "1", items: [], warnings: [], extra: 1 }, SRC).ok).toBe(false);
+    expect(guardExtraction({ schemaVersion: "1", items: "x", warnings: [] }, SRC).ok).toBe(false);
+  });
+
   it("accepts a JSON string", () => {
     const r = guardExtraction(JSON.stringify(wrap(payment())), SRC);
     expect(r.ok).toBe(true);
@@ -359,5 +374,77 @@ describe("guardExtraction with suspicious messages", () => {
     if (!r.ok) throw new Error("expected ok");
     expect((r.result.items[0] as any).allDayDate).toBe("2027-01-09");
     expect(r.result.items[0]!.needsReview).toBe(true);
+  });
+});
+
+describe("guardExtraction D-6 地點與可辦理時段", () => {
+  const POSTAL =
+    "示範郵局招領通知：您有掛號郵件一件，自2026年12月22日12時起可至示範郵局領取，請於2027年1月5日前攜帶身分證、印章領取。營業時間：週一至週五8:30-17:00，週六8:30-12:00。";
+  const pickup = (over: Record<string, unknown> = {}) => ({
+    type: "checklist",
+    title: "領取掛號郵件",
+    dueDate: "2027-01-05",
+    entries: ["身分證", "印章"],
+    evidence: "請於2027年1月5日前攜帶身分證、印章領取",
+    needsReview: false,
+    missingFields: [],
+    location: "示範郵局",
+    availableFrom: "2026-12-22T12:00:00+08:00",
+    hoursNote: "週一至週五8:30-17:00，週六8:30-12:00",
+    ...over,
+  });
+  const run = (item: unknown, src = POSTAL) => {
+    const r = guardExtraction(wrap(item), src);
+    if (!r.ok) throw new Error("expected ok");
+    return { item: r.result.items[0] as any, r };
+  };
+
+  it("keeps location, availableFrom and hoursNote found in the source (even outside the evidence)", () => {
+    const { item, r } = run(pickup());
+    expect(item.location).toBe("示範郵局");
+    expect(item.availableFrom).toBe("2026-12-22T12:00:00+08:00");
+    expect(item.hoursNote).toBe("週一至週五8:30-17:00，週六8:30-12:00");
+    expect(item.needsReview).toBe(false);
+    expect(r.issues).toHaveLength(0);
+  });
+
+  it("clears a location or hours note that is not in the source", () => {
+    const { item, r } = run(pickup({ location: "台北郵局", hoursNote: "週日9:00-12:00" }));
+    expect(item.location).toBeNull();
+    expect(item.hoursNote).toBeNull();
+    expect(item.needsReview).toBe(true);
+    expect(r.issues.filter((i) => i.code === "UNGROUNDED_VALUE").map((i) => i.field).sort()).toEqual(["hoursNote", "location"]);
+  });
+
+  it("accepts an hours note that only differs in punctuation, with review", () => {
+    const { item } = run(pickup({ hoursNote: "週一至週五8:30-17:00；週六8:30-12:00" }));
+    expect(item.hoursNote).toBe("週一至週五8:30-17:00；週六8:30-12:00");
+    expect(item.needsReview).toBe(true);
+  });
+
+  it("clears an availableFrom whose date is not in the source", () => {
+    const { item, r } = run(pickup({ availableFrom: "2026-12-23T12:00:00+08:00" }));
+    expect(item.availableFrom).toBeNull();
+    expect(r.issues.some((i) => i.field === "availableFrom")).toBe(true);
+  });
+
+  it("drops an unsupported time but keeps the date of availableFrom", () => {
+    const { item } = run(pickup({ availableFrom: "2026-12-22T09:00:00+08:00" }));
+    expect(item.availableFrom).toBe("2026-12-22");
+    expect(item.needsReview).toBe(true);
+  });
+
+  it("leaves a yearless availableFrom blank (D-1)", () => {
+    const src = "掛號郵件自12月22日12時起可至示範郵局領取，請於2027年1月5日前攜帶身分證、印章領取。";
+    const { item, r } = run(pickup({ hoursNote: null }), src);
+    expect(item.availableFrom).toBeNull();
+    expect(item.needsReview).toBe(true);
+    expect(r.result.warnings.map((w) => w.code)).toContain("MISSING_YEAR");
+  });
+
+  it("accepts output without the new fields (v1 compatible)", () => {
+    const { location, availableFrom, hoursNote, ...old } = pickup();
+    const { item } = run(old);
+    expect(item.location ?? null).toBeNull();
   });
 });
