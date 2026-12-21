@@ -130,9 +130,10 @@ export function guardExtraction(raw: unknown, sourceText: string): GuardOutcome 
       else if (item.currency == null) item.currency = "TWD";
     }
 
-    // 清單項目
+    // 清單項目：須出現在原文中；只在依據外找到的保留但需確認（模型常只引用日期那一行，不可因此整件事消失）
     if (item.type === "checklist") {
-      const kept = item.entries.filter((e) => ev.includes(squash(e)));
+      const kept = item.entries.filter((e) => src.includes(squash(e)));
+      if (kept.some((e) => !ev.includes(squash(e)))) item.needsReview = true;
       if (kept.length !== item.entries.length) {
         item.needsReview = true;
         issues.push({ itemIndex: idx, code: "UNGROUNDED_VALUE", field: "entries", message: "部分準備項目不在原文中，已移除" });

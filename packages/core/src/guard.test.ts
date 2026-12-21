@@ -124,6 +124,22 @@ describe("guardExtraction (AI 輸出防線)", () => {
     expect((r.result.items[0] as any).entries).toEqual(["水壺"]);
     expect(r.result.items[0]!.needsReview).toBe(true);
   });
+
+  it("keeps a checklist whose entries are in the notice but outside the cited evidence", () => {
+    // 真實樣本 r001：模型只引用日期那一行，物品在下一行；不可因此整件事消失
+    const src = "※115年12月17日【12時】至115年12月31日止(末日遇假日順延)※\n「攜帶附照片身分證明文件正本、印章及本通知單」";
+    const cl = {
+      type: "checklist", title: "領取掛號郵件", dueDate: "2026-12-31",
+      entries: ["附照片身分證明文件正本", "印章", "本通知單", "健保卡"],
+      evidence: "※115年12月17日【12時】至115年12月31日止(末日遇假日順延)※", needsReview: false, missingFields: [],
+    };
+    const r = guardExtraction(wrap(cl), src);
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.result.items).toHaveLength(1);
+    expect((r.result.items[0] as any).entries).toEqual(["附照片身分證明文件正本", "印章", "本通知單"]);
+    expect((r.result.items[0] as any).dueDate).toBe("2026-12-31");
+    expect(r.result.items[0]!.needsReview).toBe(true);
+  });
 });
 
 describe("guardExtraction with OCR line breaks", () => {
