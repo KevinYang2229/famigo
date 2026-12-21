@@ -1,3 +1,4 @@
+import { scamReasons, type ScamSignal } from "@famigo/core/scam";
 import { useMemo, useState } from "react";
 import type { ExtractionResult } from "@famigo/contracts";
 import { formatTwd } from "@famigo/core/amounts";
@@ -52,7 +53,10 @@ export default function App() {
     setJustCreated(null);
   };
 
-  const ignored = notice.result.warnings.filter((w) => w.code === "INSTRUCTION_IGNORED");
+  const scam = notice.result.warnings.find((w) => w.code === "SUSPICIOUS_MESSAGE");
+  // 疑似詐騙時只顯示詐騙警告，不再疊加「已忽略的指示」
+  const ignored = scam ? [] : notice.result.warnings.filter((w) => w.code === "INSTRUCTION_IGNORED");
+  const reasons = useMemo(() => (scam ? scamReasons(notice.text) : []), [scam, notice.text]);
 
   return (
     <div className="min-h-dvh">
@@ -69,20 +73,20 @@ export default function App() {
 
       <main className="mx-auto max-w-[1120px] px-4 pb-32 pt-8 sm:px-6 lg:pb-16">
         <h1 className="max-w-[18em] text-[1.75rem] font-bold leading-snug sm:text-[2.25rem]">
-          <span className="inline-block">把學校通知單，</span>
+          <span className="inline-block">把家裡的通知單，</span>
           <span className="inline-block">變成有人負責的待辦</span>
         </h1>
         <p className="mt-3 max-w-[36em] leading-relaxed text-ink-soft">
           選一張範例通知，看 Famigo 整理出哪些事。每一件都標出原文在哪裡，由你確認後才會建立。
         </p>
 
-        <fieldset className="mt-6">
+        <fieldset className="mt-6 min-w-0">
           <legend className="mb-2 text-sm font-medium text-ink-soft">選一張範例通知</legend>
           <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0" role="radiogroup">
             {notices.map((n, i) => (
               <label
                 key={n.id}
-                className={`flex min-h-11 shrink-0 cursor-pointer items-center rounded-full border px-4 text-[0.95rem] motion-safe:transition-colors has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-brand ${
+                className={`relative flex min-h-11 shrink-0 cursor-pointer items-center rounded-full border px-4 text-[0.95rem] motion-safe:transition-colors has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-brand ${
                   i === noticeIdx ? "border-brand bg-brand text-white" : "border-line bg-white text-ink hover:border-brand"
                 }`}
               >
@@ -106,6 +110,7 @@ export default function App() {
               drafts={drafts}
               active={active}
               ignoredEvidence={ignored.map((w) => w.evidence ?? "")}
+              suspiciousEvidence={reasons.length ? reasons.map((r) => r.match) : scam?.evidence ? [scam.evidence] : []}
             />
             {ignored.length > 0 && (
               <p className="mt-4 rounded-card border border-warn/40 bg-warn-wash px-4 py-3 text-[0.95rem] leading-relaxed">
@@ -119,7 +124,18 @@ export default function App() {
           </div>
 
           <div>
-            {justCreated ? (
+            {scam ? (
+              <ScamWarning reasons={reasons} aiReason={scam.message} />
+            ) : drafts.length === 0 ? (
+              <section aria-labelledby="none-heading">
+                <h2 id="none-heading" className="text-xl font-bold">
+                  這則通知沒有需要處理的事
+                </h2>
+                <p className="mt-1 text-[0.95rem] leading-relaxed text-ink-soft">
+                  例如已經自動扣款、只是告知的公告。Famigo 不會替它建立待辦。
+                </p>
+              </section>
+            ) : justCreated ? (
               <div role="status" className="rounded-card bg-brand px-5 py-4 text-white">
                 <p className="text-lg font-semibold">已建立 {justCreated.length} 件事</p>
                 <div className="mt-3 flex flex-wrap gap-3">
@@ -184,6 +200,58 @@ export default function App() {
   );
 }
 
+function ScamWarning({ reasons, aiReason }: { reasons: ScamSignal[]; aiReason: string }) {
+  return (
+    <section aria-labelledby="scam-heading" className="rounded-card border-2 border-warn bg-warn-wash px-5 py-5">
+      <h2 id="scam-heading" className="text-xl font-bold text-warn">
+        這則訊息疑似詐騙
+      </h2>
+      <p className="mt-2 leading-relaxed">Famigo 沒有把它變成待辦。</p>
+      <h3 id="why-heading" className="mt-4 font-semibold">
+        為什麼可疑
+      </h3>
+      {reasons.length > 0 ? (
+        <ul aria-labelledby="why-heading" className="mt-2 space-y-1.5 leading-relaxed">
+          {reasons.map((r) => (
+            <li key={r.kind} className="flex gap-2">
+              <span aria-hidden="true" className="font-bold text-warn">
+                !
+              </span>
+              <span>
+                {r.label}
+                <span className="text-ink-soft">（原文：「{r.match}」）</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <ul aria-labelledby="why-heading" className="mt-2 leading-relaxed">
+          <li>{aiReason}</li>
+        </ul>
+      )}
+      <h3 id="dont-heading" className="mt-4 font-semibold">
+        請不要
+      </h3>
+      <ul aria-labelledby="dont-heading" className="mt-2 space-y-1.5 leading-relaxed">
+        {[
+          "點訊息裡的連結",
+          "輸入或回覆密碼、卡號、驗證碼",
+          "付款、轉帳，或購買禮物卡、遊戲點數",
+          "加訊息裡的 LINE，或回撥訊息裡的電話",
+        ].map((t) => (
+          <li key={t} className="flex gap-2">
+            <span aria-hidden="true" className="font-bold text-warn">
+              ✕
+            </span>
+            {t}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-4 font-semibold leading-relaxed">要查證，請自己打開官方 App 或官網，或撥 165 反詐騙專線。</p>
+    </section>
+  );
+}
+
 const DISCLAIMER = "範例通知是虛構的，或由真實通知去識別後改寫。辨識結果由 Claude Haiku 5.5 事先產生，並經過規則檢查；這個示範不會上傳或保存任何資料。";
 
 function NoticeSlip({
@@ -191,21 +259,23 @@ function NoticeSlip({
   drafts,
   active,
   ignoredEvidence,
+  suspiciousEvidence,
 }: {
   text: string;
   drafts: Draft[];
   active: number | null;
   ignoredEvidence: string[];
+  suspiciousEvidence: string[];
 }) {
   const parts = useMemo(() => {
     const ranges = evidenceRanges(text, drafts.map((d) => d.evidence));
-    const bad = ignoredEvidence
-      .map((e) => ({ start: text.indexOf(e), end: text.indexOf(e) + e.length }))
-      .filter((r) => r.start >= 0);
-    type Part = { text: string; kind: "plain" | "evidence" | "ignored"; index?: number };
+    const bad = evidenceRanges(text, ignoredEvidence);
+    const sus = evidenceRanges(text, suspiciousEvidence);
+    type Part = { text: string; kind: "plain" | "evidence" | "ignored" | "suspicious"; index?: number };
     const marks = [
       ...ranges.map((r) => ({ ...r, kind: "evidence" as const })),
       ...bad.map((r) => ({ ...r, index: -1, kind: "ignored" as const })),
+      ...sus.map((r) => ({ ...r, index: -1, kind: "suspicious" as const })),
     ].sort((a, b) => a.start - b.start);
     const out: Part[] = [];
     let pos = 0;
@@ -217,7 +287,7 @@ function NoticeSlip({
     }
     if (pos < text.length) out.push({ text: text.slice(pos), kind: "plain" });
     return out;
-  }, [text, drafts, ignoredEvidence]);
+  }, [text, drafts, ignoredEvidence, suspiciousEvidence]);
 
   return (
     <figure className="overflow-hidden rounded-card bg-white shadow-[0_1px_2px_rgba(23,43,41,0.06),0_8px_24px_-12px_rgba(23,43,41,0.18)]">
@@ -232,7 +302,14 @@ function NoticeSlip({
                 <span className="sr-only">（已忽略的指示）</span>
               </span>
             );
-          const d = drafts[p.index!]!;
+          if (p.kind === "suspicious")
+            return (
+              <span key={i} className="text-warn underline decoration-warn decoration-wavy decoration-2 underline-offset-4">
+                {p.text}
+                <span className="sr-only">（可疑內容）</span>
+              </span>
+            );
+                    const d = drafts[p.index!]!;
           const on = active === p.index;
           return (
             <mark
@@ -393,6 +470,7 @@ function TaskList({ tasks, onToggle }: { tasks: Task[]; onToggle: (id: string) =
     ["已經過期", g.overdue],
     ["這 7 天內", g.soon],
     ["之後", g.later],
+    ["等待新日期", g.waiting],
     ["還沒有日期", g.undated],
   ];
   return (
@@ -421,6 +499,7 @@ function TaskList({ tasks, onToggle }: { tasks: Task[]; onToggle: (id: string) =
                     <p className="mt-0.5 flex flex-wrap gap-x-3 text-sm text-ink-soft">
                       <span>{TYPE_LABEL[t.type]}</span>
                       {t.date && <span>{formatDate(t.date, TODAY)}{t.time ? ` ${t.time}` : ""}</span>}
+                      {t.waitingNewDate && <span>已延期，收到新通知再填日期</span>}
                       {t.amountMinor != null && <span>{formatTwd(t.amountMinor)}</span>}
                       {t.entries.length > 0 && <span>{t.entries.join("、")}</span>}
                     </p>

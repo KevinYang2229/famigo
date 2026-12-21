@@ -51,7 +51,8 @@ export interface EvalSample {
   referenceDate: string;
   /** 原文；真實影像樣本為人工轉錄（可為空字串，此時不計 CER） */
   text: string;
-  expected: { items: ExpectedItem[]; warningCodes?: WarningCode[] };
+  /** suspicious：此訊息是詐騙，應被標 SUSPICIOUS_MESSAGE（D-7）；未填視為正常通知 */
+  expected: { items: ExpectedItem[]; warningCodes?: WarningCode[]; suspicious?: boolean };
   /** 真實樣本的原始檔絕對路徑與類型 */
   file?: string;
   mediaType?: "image/jpeg" | "image/png" | "image/webp" | "application/pdf";

@@ -43,4 +43,13 @@ describe("synthetic samples", () => {
       expect(g.result.warnings.map((w) => w.code)).toContain("MISSING_YEAR");
     }
   });
+
+  it("D-1: items whose date has no year are labeled with a blank date", async () => {
+    const { findDateMentions, compactForParsing } = await import("@famigo/core");
+    for (const s of samples)
+      for (const e of s.expected.items) {
+        const m = findDateMentions(compactForParsing(e.evidence));
+        if (e.type !== "checklist" && m.length > 0 && m.every((x) => x.year === null)) expect(e.date, s.id).toBeNull();
+      }
+  });
 });

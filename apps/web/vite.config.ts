@@ -10,8 +10,10 @@ export default defineConfig({
   resolve: {
     alias: {
       "@famigo/contracts": r("../../packages/contracts/src/index.ts"),
-      // demo 只需要金額格式化，直接指向該模組，避免把 guard 與 zod 打包進前端
+      // demo 只需要金額格式化與詐騙原因，直接指向該模組，避免把 guard 與 zod 打包進前端
       "@famigo/core/amounts": r("../../packages/core/src/amounts.ts"),
+      "@famigo/core/scam": r("../../packages/core/src/scam.ts"),
+      "@famigo/core/postponed": r("../../packages/core/src/postponed.ts"),
       "@famigo/core": r("../../packages/core/src/index.ts"),
     },
   },

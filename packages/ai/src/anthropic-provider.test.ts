@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PaymentItem, EventItem, ChecklistItem } from "@famigo/contracts";
+import { PaymentItem, EventItem, ChecklistItem, WarningCode } from "@famigo/contracts";
 import { AnthropicProvider, EXTRACTION_JSON_SCHEMA } from "./anthropic-provider";
 
 const okJson = JSON.stringify({ schemaVersion: "1", items: [], warnings: [{ code: "NO_ACTIONABLE_ITEMS", message: "無事項" }] });
@@ -80,5 +80,7 @@ describe("AnthropicProvider (claude-haiku-5-5)", () => {
       expect(v.additionalProperties).toBe(false);
       expect([...v.required].sort()).toEqual(Object.keys(v.properties).sort());
     }
+    const codes = (EXTRACTION_JSON_SCHEMA.properties.warnings.items.properties.code as { enum: readonly string[] }).enum;
+    expect([...codes].sort()).toEqual([...WarningCode.options].sort());
   });
 });

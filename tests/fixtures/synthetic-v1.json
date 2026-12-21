@@ -695,7 +695,7 @@
             "type": "payment",
             "title": "課後照顧班費用",
             "evidence": "本學期課後照顧班費用共600元，繳費期限為3月19日(五)。",
-            "date": "2027-03-19",
+            "date": null,
             "amountMinor": 60000,
             "mustReview": true
           }
@@ -717,7 +717,7 @@
             "type": "event",
             "title": "聖誕節活動",
             "evidence": "聖誕節活動訂於1/9下午2點在示範公園舉行。",
-            "date": "2027-01-09",
+            "date": null,
             "time": "14:00",
             "mustReview": true
           }
@@ -739,7 +739,7 @@
             "type": "payment",
             "title": "校外教學費",
             "evidence": "本學期校外教學費共800元，繳費期限為12月27日。",
-            "date": "2026-12-27",
+            "date": null,
             "amountMinor": 80000,
             "mustReview": true
           }
@@ -761,7 +761,7 @@
             "type": "event",
             "title": "家長座談會",
             "evidence": "家長座談會訂於1/22(五)上午8點在多功能教室舉行。",
-            "date": "2027-01-22",
+            "date": null,
             "time": "08:00",
             "mustReview": true
           }
@@ -783,7 +783,7 @@
             "type": "payment",
             "title": "團體保險費",
             "evidence": "本學期團體保險費共600元，繳費期限為12月26日。",
-            "date": "2026-12-26",
+            "date": null,
             "amountMinor": 60000,
             "mustReview": true
           }
@@ -805,7 +805,7 @@
             "type": "event",
             "title": "親師交流日",
             "evidence": "親師交流日訂於1/26上午10點在禮堂舉行。",
-            "date": "2027-01-26",
+            "date": null,
             "time": "10:00",
             "mustReview": true
           }
@@ -827,7 +827,7 @@
             "type": "payment",
             "title": "午餐費",
             "evidence": "午餐費每人600元，請於1月19日(二)前繳交至導師處。",
-            "date": "2027-01-19",
+            "date": null,
             "amountMinor": 60000,
             "mustReview": true
           }
@@ -849,7 +849,7 @@
             "type": "event",
             "title": "期末成果發表會",
             "evidence": "期末成果發表會訂於1/9下午2點在禮堂舉行。",
-            "date": "2027-01-09",
+            "date": null,
             "time": "14:00",
             "mustReview": true
           }
@@ -871,7 +871,7 @@
             "type": "payment",
             "title": "團體保險費",
             "evidence": "團體保險費每人600元，請於3月3日前繳交至導師處。",
-            "date": "2027-03-03",
+            "date": null,
             "amountMinor": 60000,
             "mustReview": true
           }
@@ -893,7 +893,7 @@
             "type": "event",
             "title": "校外教學",
             "evidence": "校外教學訂於3/1(一)上午10點在禮堂舉行。",
-            "date": "2027-03-01",
+            "date": null,
             "time": "10:00",
             "mustReview": true
           }
@@ -915,7 +915,7 @@
             "type": "payment",
             "title": "才藝班材料費",
             "evidence": "本學期才藝班材料費共800元，繳費期限為3月7日。",
-            "date": "2027-03-07",
+            "date": null,
             "amountMinor": 80000,
             "mustReview": true
           }
@@ -937,7 +937,7 @@
             "type": "event",
             "title": "家長座談會",
             "evidence": "家長座談會訂於1/27上午9點在學校操場舉行。",
-            "date": "2027-01-27",
+            "date": null,
             "time": "09:00",
             "mustReview": true
           }
@@ -1797,7 +1797,7 @@
             "type": "payment",
             "title": "課後照顧班費用",
             "evidence": "課後照顧班費用｜3,200元｜1/2",
-            "date": "2027-01-02",
+            "date": null,
             "amountMinor": 320000,
             "mustReview": true
           },
@@ -1805,7 +1805,7 @@
             "type": "payment",
             "title": "戶外教育活動費",
             "evidence": "戶外教育活動費｜3,200元｜3/31",
-            "date": "2027-03-31",
+            "date": null,
             "amountMinor": 320000,
             "mustReview": true
           }
@@ -1855,7 +1855,7 @@
             "type": "payment",
             "title": "戶外教育活動費",
             "evidence": "戶外教育活動費｜350元｜2/11",
-            "date": "2027-02-11",
+            "date": null,
             "amountMinor": 35000,
             "mustReview": true
           },
@@ -1863,7 +1863,7 @@
             "type": "payment",
             "title": "校外教學費",
             "evidence": "校外教學費｜2,500元｜2/15",
-            "date": "2027-02-15",
+            "date": null,
             "amountMinor": 250000,
             "mustReview": true
           }
@@ -1913,7 +1913,7 @@
             "type": "payment",
             "title": "午餐費",
             "evidence": "午餐費｜1,200元｜2/23",
-            "date": "2027-02-23",
+            "date": null,
             "amountMinor": 120000,
             "mustReview": true
           },
@@ -1921,7 +1921,7 @@
             "type": "payment",
             "title": "校外教學費",
             "evidence": "校外教學費｜3,200元｜1/30",
-            "date": "2027-01-30",
+            "date": null,
             "amountMinor": 320000,
             "mustReview": true
           }
@@ -1971,7 +1971,7 @@
             "type": "payment",
             "title": "戶外教育活動費",
             "evidence": "戶外教育活動費｜3,200元｜12/28",
-            "date": "2026-12-28",
+            "date": null,
             "amountMinor": 320000,
             "mustReview": true
           },
@@ -1979,7 +1979,7 @@
             "type": "payment",
             "title": "制服費",
             "evidence": "制服費｜450元｜3/23",
-            "date": "2027-03-23",
+            "date": null,
             "amountMinor": 45000,
             "mustReview": true
           }

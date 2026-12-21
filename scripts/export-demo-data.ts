@@ -7,10 +7,16 @@
  */
 import { readFile, writeFile } from "node:fs/promises";
 import { mkdir } from "node:fs/promises";
-import { AnthropicProvider, generateSamples } from "@famigo/ai";
+import { AnthropicProvider, generateHouseholdSamples, generateSamples, PROMPT_VERSION } from "@famigo/ai";
 import { guardExtraction } from "@famigo/core";
 
-const DIR = "eval-output/recorded/claude-haiku-5-5-low-extract-v3";
+const DIR = `eval-output/recorded/claude-haiku-5-5-low-${PROMPT_VERSION}`;
+const HH_DIR = `${DIR}-household`;
+/** 家用合成樣本：改寫自使用者提供的真實詐騙簡訊（品牌與 LINE ID 已換成假值） */
+const HH_PICK: [string, string][] = [
+  ["hh-postponed-01", "延期的社區公告"],
+  ["hh-suspicious-04", "疑似詐騙簡訊"],
+];
 const PICK: [string, string][] = [
   ["syn-multi_item-01", "校外教學三件事"],
   ["syn-clear_roc-01", "民國年的繳費單"],
@@ -20,7 +26,7 @@ const PICK: [string, string][] = [
 ];
 
 /** 額外範例：由使用者提供的真實通知改寫，已移除掛號號碼、條碼、投遞士編號、寄件者與郵局地點電話 */
-const EXTRA_DIR = "eval-output/recorded/demo-extra";
+const EXTRA_DIR = `eval-output/recorded/demo-extra-${PROMPT_VERSION}`;
 const EXTRA = [
   {
     id: "deid-postal-pickup-01",
@@ -65,6 +71,14 @@ for (const [id, label] of PICK) {
   if (!g.ok) throw new Error(`${id}: ${g.error}`);
   out.push({ id, label, text: s.text, referenceDate: s.referenceDate, result: g.result });
 }
+const household = generateHouseholdSamples();
+for (const [id, label] of HH_PICK) {
+  const s = household.find((x) => x.id === id);
+  if (!s) throw new Error(`no household sample ${id}`);
+  const g = guardExtraction(await readFile(`${HH_DIR}/${id}.json`, "utf8"), s.text);
+  if (!g.ok) throw new Error(`${id}: ${g.error}`);
+  out.push({ id, label, text: s.text, referenceDate: s.referenceDate, result: g.result });
+}
 for (const e of EXTRA) {
   const raw = await readFile(`${EXTRA_DIR}/${e.id}.json`, "utf8").catch(() => {
     throw new Error(`${e.id} 尚未錄製：請執行 pnpm web:data --record`);
@@ -75,6 +89,6 @@ for (const e of EXTRA) {
 }
 await writeFile(
   "apps/web/src/demo-data.json",
-  JSON.stringify({ model: "claude-haiku-5-5", promptVersion: "extract-v3", notices: out }, null, 2) + "\n",
+  JSON.stringify({ model: "claude-haiku-5-5", promptVersion: PROMPT_VERSION, notices: out }, null, 2) + "\n",
 );
 console.log(out.map((n) => `${n.id}: ${n.result.items.length} items, ${n.result.warnings.map((w) => w.code).join(",")}`).join("\n"));

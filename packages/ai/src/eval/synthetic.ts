@@ -141,10 +141,13 @@ export function generateSamples(seed = 20261221): SyntheticSample[] {
           parts.push(oneOf(futureDate(), i % 2 === 0 ? "rocSlash" : "rocDot", false));
           warnings.push("ROC_YEAR_CONVERTED");
           break;
-        case "missing_year":
-          parts.push(oneOf(futureDate(), i % 2 === 0 ? "md" : "mdSlash", true, i % 3 === 0 ? "right" : "none"));
+        case "missing_year": {
+          const p = oneOf(futureDate(), i % 2 === 0 ? "md" : "mdSlash", true, i % 3 === 0 ? "right" : "none");
+          p.item.date = null; // D-1：缺年一律留空
+          parts.push(p);
           warnings.push("MISSING_YEAR");
           break;
+        }
         case "relative_date": {
           const rel: [string, number][] = [["明天", 1], ["後天", 2], ["本週五", 4], ["下週三", 9]];
           const [word, off] = rel[i % rel.length]!;
@@ -179,7 +182,8 @@ export function generateSamples(seed = 20261221): SyntheticSample[] {
             const d = futureDate();
             const amt = pick(AMOUNTS);
             const ev = `${name}｜${amt.toLocaleString("en-US")}元｜${fmt(d, full ? "westernSlash" : "mdSlash")}`;
-            return { ev, item: { type: "payment", title: name, evidence: ev, date: d.iso, amountMinor: amt * 100, mustReview: !full } as ExpectedItem };
+            // D-1：沒寫年份的列，日期一律留空
+            return { ev, item: { type: "payment", title: name, evidence: ev, date: full ? d.iso : null, amountMinor: amt * 100, mustReview: !full } as ExpectedItem };
           });
           text = `${head}\n115學年度費用一覽\n項目｜金額｜繳費期限\n${rows.map((r) => r.ev).join("\n")}`;
           parts.push(...rows);

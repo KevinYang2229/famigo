@@ -2,12 +2,13 @@
  * 用法：
  *   pnpm eval                       # oracle：驗證評估管線本身（應為 100%）
  *   pnpm eval --recorded <dir>      # 對錄製的模型輸出計分（<dir>/<sampleId>.json）
+ *   pnpm eval --set household [--recorded <dir>]          # 家用通知合成樣本（30 份）
  *   pnpm eval --recorded <dir> --real samples-private   # 用真實樣本的人工標註計分
  *   加 --rate-high 以高價假設費率估成本
  * 不會呼叫任何付費 API。
  */
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
-import { aggregate, charErrorRate, generateSamples, loadRealSamples, oracleOutput, RecordedProvider, scoreSample, type EvalSample, type SampleScore } from "@famigo/ai";
+import { aggregate, charErrorRate, generateHouseholdSamples, generateSamples, loadRealSamples, oracleOutput, RecordedProvider, scoreSample, type EvalSample, type SampleScore } from "@famigo/ai";
 import { CLAUDE_RATE_CARDS, claudeCostNtd, estimateCostNtd, HYPOTHETICAL_RATES } from "@famigo/core";
 
 const args = process.argv.slice(2);
@@ -17,7 +18,13 @@ const rate = args.includes("--rate-high") ? HYPOTHETICAL_RATES.high : HYPOTHETIC
 
 const realIdx = args.indexOf("--real");
 const realDir = realIdx >= 0 ? args[realIdx + 1] : undefined;
-const samples: EvalSample[] = realDir ? (await loadRealSamples(realDir)).samples : generateSamples();
+const setIdx = args.indexOf("--set");
+const set = setIdx >= 0 ? args[setIdx + 1] : "school";
+const samples: EvalSample[] = realDir
+  ? (await loadRealSamples(realDir)).samples
+  : set === "household"
+    ? generateHouseholdSamples()
+    : generateSamples();
 const scores: SampleScore[] = [];
 const variantOf: Record<string, string> = {};
 const provider = recordedDir ? new RecordedProvider(recordedDir) : null;
@@ -73,6 +80,8 @@ console.table({
   latencyP95Ms: { value: report.latencyP95Ms ?? "n/a", pass: report.gate.latencyP95Ms ?? "n/a" },
   avgCostNtd: { value: report.avgCostNtd?.toFixed(4) ?? "n/a", pass: report.gate.avgCostNtd ?? "n/a" },
   avgCer: { value: pct(report.avgCer), pass: "(info)" },
+  scamRecall: { value: pct(report.scamRecall), pass: "(info)" },
+  scamFalsePositiveRate: { value: pct(report.scamFalsePositiveRate), pass: "(info)" },
 });
 if (Object.keys(byVariant).length) {
   console.table(

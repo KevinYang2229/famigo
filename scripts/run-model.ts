@@ -4,6 +4,7 @@
  *   pnpm model:run                          # 只估算成本，不呼叫 API
  *   pnpm model:run --confirm                # 合成文字 100 份
  *   pnpm model:run --mode image --confirm   # 合成影像（先 pnpm images:render）；--images <dir> 指定其他圖片組
+ *   pnpm model:run --set household --confirm   # 家用通知合成樣本（30 份）
  *   pnpm model:run --real samples-private --confirm
  *                                           # 真實去識別樣本：有檔案走影像/PDF 流程，純文字走文字流程
  *   選項：--effort low|medium|high   --limit N   --concurrency N
@@ -15,6 +16,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import {
   AnthropicImageProvider,
   AnthropicProvider,
+  generateHouseholdSamples,
   generateSamples,
   loadRealSamples,
   OCR_PROMPT_VERSION,
@@ -48,6 +50,12 @@ async function loadJobs(): Promise<{ jobs: Job[]; runName: string }> {
     return {
       jobs: samples.map((s) => ({ sample: s, file: s.file, mediaType: s.mediaType, variant: s.category })),
       runName: `${CLAUDE_HAIKU_5_5.model}-${effort}-${PROMPT_VERSION}-${OCR_PROMPT_VERSION}-real`,
+    };
+  }
+  if (opt("set") === "household") {
+    return {
+      jobs: generateHouseholdSamples().map((s) => ({ sample: s, variant: s.category })),
+      runName: `${CLAUDE_HAIKU_5_5.model}-${effort}-${PROMPT_VERSION}-household`,
     };
   }
   const synthetic = generateSamples();

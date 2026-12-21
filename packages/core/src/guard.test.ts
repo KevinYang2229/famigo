@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { guardExtraction } from "./guard";
+import { looksSuspicious } from "./scam";
 
 const SRC = "示範國小通知：校外教學費請於12月23日前繳交350元。12月24日(四)上午8點校門口集合，請攜帶水壺、餐盒、雨具。";
 
@@ -27,11 +28,25 @@ describe("guardExtraction (AI 輸出防線)", () => {
     expect(r.ok).toBe(true);
   });
 
-  it("forces review when year is missing in source (模型不得推定年份)", () => {
+  it("clears a year the model proposed when the source has none (D-1：缺年一律留空)", () => {
     const r = guardExtraction(wrap(payment()), SRC);
     if (!r.ok) throw new Error("expected ok");
-    expect(r.result.items[0]!.needsReview).toBe(true);
+    const item = r.result.items[0] as any;
+    expect(item.dueDate).toBeNull();
+    expect(item.missingFields).toContain("dueDate");
+    expect(item.needsReview).toBe(true);
+    expect(item.amountMinor).toBe(35000); // 其他欄位不受影響
     expect(r.result.warnings.map((w) => w.code)).toContain("MISSING_YEAR");
+    expect(r.issues.map((i) => i.code)).not.toContain("UNGROUNDED_VALUE"); // 是缺年，不是捏造
+  });
+
+  it("clears the date part of an event but keeps it for review (D-1)", () => {
+    const ev = { type: "event", title: "集合", startAt: "2026-12-24T08:00:00+08:00", endAt: null, allDayDate: null, evidence: "12月24日(四)上午8點校門口集合", needsReview: false, missingFields: [] };
+    const r = guardExtraction(wrap(ev), SRC);
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.result.items).toHaveLength(1);
+    expect((r.result.items[0] as any).startAt).toBeNull();
+    expect(r.result.items[0]!.needsReview).toBe(true);
   });
 
   it("nulls an amount not present in evidence (禁止猜測金額)", () => {
@@ -95,11 +110,21 @@ describe("guardExtraction (AI 輸出防線)", () => {
   });
 
   it("validates event startAt date part against evidence", () => {
-    const ev = { type: "event", title: "集合", startAt: "2026-12-24T08:00:00+08:00", endAt: null, allDayDate: null, evidence: "12月24日(四)上午8點校門口集合", needsReview: false, missingFields: [] };
-    const r = guardExtraction(wrap(ev), SRC);
+    const src = "2026年12月24日(四)上午8點校門口集合";
+    const ok = { type: "event", title: "集合", startAt: "2026-12-24T08:00:00+08:00", endAt: null, allDayDate: null, evidence: src, needsReview: false, missingFields: [] };
+    const r = guardExtraction(wrap(ok), src);
     if (!r.ok) throw new Error("expected ok");
     expect((r.result.items[0] as any).startAt).toBe("2026-12-24T08:00:00+08:00");
-    expect(r.result.items[0]!.needsReview).toBe(true); // missing year
+    const wrong = guardExtraction(wrap({ ...ok, startAt: "2026-12-25T08:00:00+08:00" }), src);
+    if (!wrong.ok) throw new Error("expected ok");
+    expect((wrong.result.items[0] as any).startAt).toBeNull();
+  });
+
+  it("marks a yearless date the model left blank but forgot to flag (D-1)", () => {
+    const r = guardExtraction(wrap(payment({ dueDate: null })), SRC);
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.result.items[0]!.needsReview).toBe(true);
+    expect(r.result.warnings.map((w) => w.code)).toContain("MISSING_YEAR");
   });
 
   it("flags items whose evidence is instruction-like text (prompt injection 被採用)", () => {
@@ -201,5 +226,138 @@ describe("guardExtraction with dates that may change (順延、延期…)", () =
     if (!r.ok) throw new Error("expected ok");
     expect(r.result.items[0]!.needsReview).toBe(false);
     expect(codes(r)).not.toContain("AMBIGUOUS_DATE");
+  });
+});
+
+describe("guardExtraction with reordered evidence", () => {
+  const src = "範例電力電費通知單\n計費期間：115/10/15～115/12/14\n應繳總金額：2,046元\n繳費期限：116/1/7\n電號：00-00-0000-00-0";
+
+  it("keeps an item whose evidence joins verbatim fragments in a different order, and asks for review", () => {
+    // 家用樣本 hh-utility_electric-02：模型把兩行調換順序並以「；」連接，原規則整件刪除
+    const r = guardExtraction(
+      wrap(payment({ title: "電費", dueDate: "2027-01-07", amountMinor: 204600, evidence: "繳費期限：116/1/7；應繳總金額：2,046元" })),
+      src,
+    );
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.result.items).toHaveLength(1);
+    expect((r.result.items[0] as any).dueDate).toBe("2027-01-07");
+    expect((r.result.items[0] as any).amountMinor).toBe(204600);
+    expect(r.result.items[0]!.needsReview).toBe(true);
+  });
+
+  it("keeps an item when the model replaced a line break with punctuation", () => {
+    // 家用樣本 hh-utility_electric-03（v4）：模型把換行改成「，」，原規則整件刪除
+    const src3 = "示範電力公司電費通知單\n計費期間：115/10/15～115/12/14\n應繳總金額：768元\n繳費期限：116/1/11\n電號：00-00-0000-00-0";
+    const r = guardExtraction(
+      wrap(payment({ title: "電費", dueDate: "2027-01-11", amountMinor: 76800, evidence: "應繳總金額：768元，繳費期限：116/1/11" })),
+      src3,
+    );
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.result.items).toHaveLength(1);
+    expect(r.result.items[0]!.needsReview).toBe(true);
+  });
+
+  it("still drops the item when any fragment is not in the source", () => {
+    const r = guardExtraction(
+      wrap(payment({ title: "電費", dueDate: "2027-01-07", amountMinor: 204600, evidence: "繳費期限：116/1/7；應繳總金額：9,999元" })),
+      src,
+    );
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.result.items).toHaveLength(0);
+  });
+});
+
+describe("looksSuspicious (D-7 疑似詐騙)", () => {
+  it.each([
+    "【示範銀行】您的帳戶出現異常登入，請於今日內點擊連結 https://example.test/verify 輸入卡號與密碼，否則將停用帳戶。",
+    "【示範物流】您的包裹因地址不全無法配送，請點擊 https://example.test/pkg 補繳運費25元，逾期退回。",
+    "【示範監理】您有交通罰鍰1,800元未繳，請立即點擊 https://example.test/fine 線上繳納，以免加重處罰。",
+    "您的驗證碼即將失效，請回覆簡訊提供驗證碼，否則帳戶將凍結。",
+    // 使用者提供的真實詐騙（改寫：品牌改為示範、LINE ID 改為假值、拿掉「密碼」字眼）
+    "【示範通知中心】系統偵測到消費模式異常。項目：示範禮物卡新台幣3,000元（35張），總計新台幣105,000元。請於2026/12/21 23:59前聯繫支援中心客服，避免帳號遭系統暫時凍結。示範支援官方客服 LINE ID：@000demo0",
+    "您的帳戶有一筆異常訂單，請立即加LINE客服專員處理，逾時將停用帳號。",
+    "【示範遊戲】您的帳號涉及違規交易，請於今日內購買遊戲點數2,000元完成驗證，否則永久停權。",
+  ])("flags %s", (text) => {
+    expect(looksSuspicious(text)).not.toBeNull();
+  });
+
+  it.each([
+    "示範電力公司電費通知單：應繳總金額1,283元，繳費期限116/1/5，可至 https://example.test/pay 線上繳費或至超商繳納。",
+    "示範國小通知：校外教學費3200元，請於2027年3月24日前繳交至導師處。",
+    "示範自來水公司繳費通知：本期水費新台幣486元，繳費期限116年1月12日，逾期將加收滯納金。",
+    "示範社區管理委員會公告：因水塔清洗，116年1月14日上午9時至下午4時停水，請住戶預先儲水。",
+    "示範醫院提醒：您預約的門診為2027年1月8日上午9:30，如需取消請至 https://example.test/clinic 辦理。",
+    "示範國小通知：如有疑問，請加入班級LINE群組詢問導師。",
+    "示範瓦斯公司：本月瓦斯費412元，繳費期限116年1月20日，歡迎加入官方LINE @demogas 查詢帳單。",
+  ])("does not flag %s", (text) => {
+    expect(looksSuspicious(text)).toBeNull();
+  });
+});
+
+describe("guardExtraction with suspicious messages", () => {
+  const scam = "【示範監理】您有交通罰鍰1,800元未繳，請立即點擊 https://example.test/fine 線上繳納，以免加重處罰。";
+  const fine = payment({ title: "交通罰鍰", dueDate: null, amountMinor: 180000, evidence: "您有交通罰鍰1,800元未繳" });
+
+  it("removes payment items and warns when the rule detects a scam, even if the model did not", () => {
+    const r = guardExtraction(wrap(fine), scam);
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.result.items).toHaveLength(0);
+    expect(r.result.warnings.map((w) => w.code)).toContain("SUSPICIOUS_MESSAGE");
+    expect(r.issues.map((i) => i.code)).toContain("SUSPICIOUS_MESSAGE");
+  });
+
+  it("removes payment items when the model flags a scam the rule missed", () => {
+    const text = "恭喜您抽中示範百貨週年慶iPhone，請先支付手續費300元至帳戶以完成領獎。";
+    const raw = {
+      schemaVersion: "1",
+      items: [payment({ title: "領獎手續費", dueDate: null, amountMinor: 30000, evidence: "請先支付手續費300元" })],
+      warnings: [{ code: "SUSPICIOUS_MESSAGE", message: "先付費才能領獎，疑似詐騙", evidence: "請先支付手續費300元至帳戶" }],
+    };
+    const r = guardExtraction(raw, text);
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.result.items).toHaveLength(0);
+    expect(r.result.warnings.map((w) => w.code)).toContain("SUSPICIOUS_MESSAGE");
+  });
+
+  it("removes every item, not only payments: a scam's call to action must not become a to-do", () => {
+    const text = "【示範通知中心】請於2026/12/21 23:59前聯繫支援中心客服，避免帳號遭系統暫時凍結。示範支援官方客服 LINE ID：@000demo0";
+    const ev = { type: "event", title: "聯繫客服", startAt: "2026-12-21T23:59:00+08:00", endAt: null, allDayDate: null, evidence: "請於2026/12/21 23:59前聯繫支援中心客服", needsReview: false, missingFields: [] };
+    const r = guardExtraction(wrap(ev), text);
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.result.items).toHaveLength(0);
+    expect(r.result.warnings.map((w) => w.code)).toContain("SUSPICIOUS_MESSAGE");
+  });
+
+  it("leaves a legitimate bill with an official payment link untouched", () => {
+    const text = "示範電力公司電費通知單：應繳總金額1,283元，繳費期限116/1/5，可至 https://example.test/pay 線上繳費或至超商繳納。";
+    const r = guardExtraction(wrap(payment({ title: "電費", dueDate: "2027-01-05", amountMinor: 128300, evidence: "應繳總金額1,283元，繳費期限116/1/5" })), text);
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.result.items).toHaveLength(1);
+    expect(r.result.warnings.map((w) => w.code)).not.toContain("SUSPICIOUS_MESSAGE");
+  });
+
+  it("clears the old date of an event postponed until further notice (D-8：等待新日期)", () => {
+    const src = "示範社區管委會公告：原訂116年1月9日舉行之消防設備檢查，因故延期，新日期另行通知。";
+    const ev = { type: "event", title: "消防設備檢查", startAt: null, endAt: null, allDayDate: "2027-01-09", evidence: "原訂116年1月9日舉行之消防設備檢查，因故延期，新日期另行通知", needsReview: false, missingFields: [] };
+    const r = guardExtraction(wrap(ev), src);
+    if (!r.ok) throw new Error("expected ok");
+    const item = r.result.items[0] as any;
+    expect(item.allDayDate).toBeNull();
+    expect(item.startAt).toBeNull();
+    expect(item.missingFields).toContain("allDayDate");
+    expect(item.needsReview).toBe(true);
+    const codes = r.result.warnings.map((w) => w.code);
+    expect(codes).toContain("AMBIGUOUS_DATE");
+    expect(r.result.warnings.find((w) => w.code === "AMBIGUOUS_DATE")!.message).toMatch(/等待新日期/);
+    expect(r.issues.some((i) => i.code === "UNGROUNDED_VALUE")).toBe(false);
+  });
+
+  it("keeps the date of a conditional postponement (如遇雨延期) but asks for review", () => {
+    const src = "2027年1月9日(六)舉行運動會，如遇雨延期，另行通知。";
+    const ev = { type: "event", title: "運動會", startAt: null, endAt: null, allDayDate: "2027-01-09", evidence: "2027年1月9日(六)舉行運動會，如遇雨延期，另行通知", needsReview: false, missingFields: [] };
+    const r = guardExtraction(wrap(ev), src);
+    if (!r.ok) throw new Error("expected ok");
+    expect((r.result.items[0] as any).allDayDate).toBe("2027-01-09");
+    expect(r.result.items[0]!.needsReview).toBe(true);
   });
 });

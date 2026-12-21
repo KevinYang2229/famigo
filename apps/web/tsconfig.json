@@ -13,6 +13,8 @@
     "paths": {
       "@famigo/contracts": ["../../packages/contracts/src/index.ts"],
       "@famigo/core/amounts": ["../../packages/core/src/amounts.ts"],
+      "@famigo/core/scam": ["../../packages/core/src/scam.ts"],
+      "@famigo/core/postponed": ["../../packages/core/src/postponed.ts"],
       "@famigo/core": ["../../packages/core/src/index.ts"]
     }
   },

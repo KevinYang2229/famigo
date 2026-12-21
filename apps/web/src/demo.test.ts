@@ -10,7 +10,7 @@ describe("hintsFor", () => {
   it("asks to confirm the year when the source had none", () => {
     const r = result("syn-missing_year-01");
     const hints = hintsFor(r.items[0]!, r.warnings);
-    expect(hints).toContainEqual({ tone: "review", text: "原文沒寫年份，先填了最近的日期，請確認年份" });
+    expect(hints.some((h) => h.tone === "review" && h.text.startsWith("原文沒寫年份"))).toBe(true);
   });
   it("tells that the ROC year was converted, as info", () => {
     const r = result("syn-clear_roc-01");
@@ -25,6 +25,19 @@ describe("hintsFor", () => {
     const r = result("syn-missing_year-01");
     const texts = hintsFor(r.items[0]!, r.warnings).map((h) => h.text);
     expect(new Set(texts).size).toBe(texts.length);
+  });
+});
+
+describe("hintsFor missing year", () => {
+  const w = [{ code: "MISSING_YEAR" as const, message: "x", evidence: "1月6日" }];
+  const base = { type: "payment" as const, title: "午餐費", evidence: "午餐費600元請於1月6日前繳交", needsReview: true, missingFields: [], amountMinor: 60000, currency: "TWD" as const };
+  it("says the date was left blank when the model did not propose one", () => {
+    const t = hintsFor({ ...base, dueDate: null }, w).map((h) => h.text);
+    expect(t).toContain("原文沒寫年份，請自己填上日期");
+    expect(t.join()).not.toMatch(/先填了/);
+  });
+  it("says a nearest date was proposed when the model filled one", () => {
+    expect(hintsFor({ ...base, dueDate: "2027-01-06" }, w).map((h) => h.text)).toContain("原文沒寫年份，先填了最近的日期，請確認年份");
   });
 });
 
@@ -67,11 +80,31 @@ describe("toTask and groupTasks", () => {
     expect(toTask(checklist).date).toBeNull();
   });
   it("groups into overdue, next 7 days, later and undated", () => {
-    const mk = (date: string | null): Task => ({ id: date ?? "x", title: "t", type: "payment", date, time: null, amountMinor: null, entries: [], done: false });
+    const mk = (date: string | null): Task => ({ id: date ?? "x", title: "t", type: "payment", date, time: null, amountMinor: null, entries: [], waitingNewDate: false, done: false });
     const g = groupTasks([mk("2026-12-20"), mk("2026-12-21"), mk("2026-12-28"), mk("2026-12-29"), mk(null)], today);
     expect(g.overdue.map((t) => t.date)).toEqual(["2026-12-20"]);
     expect(g.soon.map((t) => t.date)).toEqual(["2026-12-21", "2026-12-28"]);
     expect(g.later.map((t) => t.date)).toEqual(["2026-12-29"]);
     expect(g.undated).toHaveLength(1);
+  });
+});
+
+describe("D-8 等待新日期", () => {
+  const r = result("hh-postponed-01");
+  it("marks the postponed notice as waiting for a new date, with no date", () => {
+    const [d] = draftsFrom(r);
+    expect(d!.waitingNewDate).toBe(true);
+    expect(d!.date).toBeNull();
+    expect(d!.hints.map((h) => h.text)).toContain("已經延期，新日期還沒公布；收到新通知再填上");
+    expect(d!.hints.some((h) => h.text.startsWith("原文沒有明確日期"))).toBe(false);
+  });
+  it("puts it in its own group, unless the parent filled in a date", () => {
+    const [d] = draftsFrom(r);
+    const waiting = toTask(d!);
+    const filled = toTask({ ...d!, date: "2027-01-30" });
+    const g = groupTasks([waiting, filled], "2026-12-21");
+    expect(g.waiting.map((t) => t.id)).toEqual([waiting.id]);
+    expect(g.undated).toHaveLength(0);
+    expect(g.later.map((t) => t.id)).toEqual([filled.id]);
   });
 });

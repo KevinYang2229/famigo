@@ -1,4 +1,5 @@
 import type { ExtractedItem, ExtractionResult } from "@famigo/contracts";
+import { waitingForNewDate } from "@famigo/core/postponed";
 
 export type ItemType = ExtractedItem["type"];
 type Warning = ExtractionResult["warnings"][number];
@@ -20,6 +21,8 @@ export interface Draft {
   amountMinor: number | null;
   entries: string[];
   hints: Hint[];
+  /** D-8：已延期、新日期還沒公布 */
+  waitingNewDate: boolean;
 }
 
 export interface Task {
@@ -30,6 +33,8 @@ export interface Task {
   time: string | null;
   amountMinor: number | null;
   entries: string[];
+  /** D-8：已延期、新日期還沒公布（家長填了日期就不算） */
+  waitingNewDate: boolean;
   done: boolean;
 }
 
@@ -52,16 +57,19 @@ export function hintsFor(item: ExtractedItem, warnings: Warning[]): Hint[] {
     if (!out.some((x) => x.text === h.text)) out.push(h);
   };
   const date = itemDate(item);
+  const waiting = !date && waitingForNewDate(item.evidence) !== null;
+  if (waiting) add({ tone: "review", text: "已經延期，新日期還沒公布；收到新通知再填上" });
   for (const w of warnings.filter((w) => related(item, w))) {
-    if (w.code === "MISSING_YEAR") add({ tone: "review", text: "原文沒寫年份，先填了最近的日期，請確認年份" });
+    if (w.code === "MISSING_YEAR")
+      add({ tone: "review", text: date ? "原文沒寫年份，先填了最近的日期，請確認年份" : "原文沒寫年份，請自己填上日期" });
     if (w.code === "ROC_YEAR_CONVERTED") add({ tone: "info", text: "原文是民國年，已換成西元" });
-    if (w.code === "AMBIGUOUS_DATE") add({ tone: "review", text: "期限可能會變動（例如遇假日順延），請確認" });
+    if (w.code === "AMBIGUOUS_DATE" && !waiting) add({ tone: "review", text: "期限可能會變動（例如遇假日順延），請確認" });
     if (w.code === "WEEKDAY_MISMATCH") add({ tone: "review", text: "日期和星期對不上，請確認哪個才對" });
     if (w.code === "RELATIVE_DATE" && date) add({ tone: "review", text: "原文用「明天」這類說法，請確認日期" });
     if (w.code === "LOW_QUALITY_INPUT") add({ tone: "review", text: "原文有看不清楚的字，請對照通知確認" });
     if (w.code === "UNGROUNDED_VALUE") add({ tone: "review", text: "有些內容在原文找不到，已經留空" });
   }
-  if (!date) add({ tone: "review", text: "原文沒有明確日期，需要的話請自己填" });
+  if (!date && !waiting && !out.some((h) => h.text.startsWith("原文沒寫年份"))) add({ tone: "review", text: "原文沒有明確日期，需要的話請自己填" });
   if (item.type === "payment" && item.amountMinor == null) add({ tone: "review", text: "原文沒有明確金額，需要的話請自己填" });
   if (item.needsReview && !out.some((h) => h.tone === "review")) add({ tone: "review", text: "請對照原文確認" });
   return out;
@@ -79,6 +87,7 @@ export function draftsFrom(result: ExtractionResult): Draft[] {
     amountMinor: item.type === "payment" ? item.amountMinor : null,
     entries: item.type === "checklist" ? item.entries : [],
     hints: hintsFor(item, result.warnings),
+    waitingNewDate: !itemDate(item) && waitingForNewDate(item.evidence) !== null,
   }));
 }
 
@@ -93,6 +102,7 @@ export function toTask(d: Draft): Task {
     time: d.time,
     amountMinor: d.amountMinor,
     entries: d.entries,
+    waitingNewDate: d.waitingNewDate && !d.date,
     done: false,
   };
 }
@@ -132,7 +142,8 @@ export function groupTasks(tasks: Task[], today: string) {
     overdue: dated.filter((t) => dayDiff(t.date!, today) < 0),
     soon: dated.filter((t) => dayDiff(t.date!, today) >= 0 && dayDiff(t.date!, today) <= 7),
     later: dated.filter((t) => dayDiff(t.date!, today) > 7),
-    undated: tasks.filter((t) => !t.date),
+    waiting: tasks.filter((t) => !t.date && t.waitingNewDate),
+    undated: tasks.filter((t) => !t.date && !t.waitingNewDate),
   };
 }
 

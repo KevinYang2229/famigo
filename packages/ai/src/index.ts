@@ -7,3 +7,4 @@ export * from "./anthropic-provider";
 export * from "./image-provider";
 export * from "./eval/cer";
 export * from "./eval/real";
+export * from "./eval/household";

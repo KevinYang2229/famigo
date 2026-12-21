@@ -86,6 +86,15 @@ describe("ExtractionResultSchema (docs/06 結構化輸出)", () => {
     expect(ExtractionResultSchema.safeParse(r).success).toBe(true);
   });
 
+  it("accepts a suspected-scam warning with no items (D-7)", () => {
+    const r = {
+      schemaVersion: "1",
+      items: [],
+      warnings: [{ code: "SUSPICIOUS_MESSAGE", message: "要求點連結輸入密碼，疑似詐騙", evidence: "點擊連結輸入卡號與密碼" }],
+    };
+    expect(ExtractionResultSchema.safeParse(r).success).toBe(true);
+  });
+
   it("rejects datetimes without explicit offset (時區不可隱含)", () => {
     const r = {
       schemaVersion: "1",

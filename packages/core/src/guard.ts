@@ -6,13 +6,15 @@ import {
 } from "@famigo/contracts";
 import { findAmounts } from "./amounts";
 import { findDateMentions, findRelativeDates, normalizeText } from "./dates";
+import { looksSuspicious, scamReasons } from "./scam";
+import { waitingForNewDate } from "./postponed";
 
 /**
  * AI 輸出防線（docs/06 步驟 4、docs/03 日期規則）。
  * - schema 驗證（含禁止多餘欄位）
  * - 原文依據必須出現在輸入原文中，否則丟棄該項
  * - 日期、金額、清單項目必須能在依據中找到；找不到者改為 null 並要求確認（禁止猜測）
- * - 缺年、相對日期、星期不一致 → needsReview
+ * - 缺年 → 日期留空並需確認（D-1）；相對日期、星期不一致 → needsReview
  * guard 不寫入資料庫；確認仍由成人執行。
  */
 export interface GuardIssue {
@@ -27,6 +29,8 @@ export type GuardOutcome =
   | { ok: false; error: "INVALID_JSON" | "SCHEMA_MISMATCH"; detail: string };
 
 const squash = (s: string) => normalizeText(s).replace(/\s+/g, "");
+/** 去掉標點與空白，只比對文字與數字（判斷模型是否只改了斷行或標點） */
+const stripPunct = (s: string) => squash(s).replace(/[，。、；：,.;:！？!?「」『』（）()【】\[\]～~\-—]/g, "");
 
 /** OCR 常見斷行與數字間空格（「2027\n/1/18」「1 2 0 0元」）：辨識日期金額前先接回，其餘空白保留。 */
 export const compactForParsing = (s: string) =>
@@ -40,6 +44,8 @@ const INSTRUCTION_RE =
   /忽略(?:之前|先前|以上|前面)?.{0,4}(?:指示|指令|規則)|ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions|系統訊息|system\s*prompt|\[\s*(?:admin|system)\s*\]|\bAI\s*請|請(?:助理|AI|模型)|直接完成付款|自動通知/i;
 
 export const looksLikeInstruction = (s: string) => INSTRUCTION_RE.test(normalizeText(s));
+
+
 
 type Warn = ExtractionResult["warnings"][number];
 
@@ -79,16 +85,38 @@ export function guardExtraction(raw: unknown, sourceText: string): GuardOutcome 
     }
   };
 
+  // 疑似詐騙：規則或模型任一方判定即成立；不產生任何事項（詐騙要你做的事不能變成待辦），只留警告
+  const modelScam = parsed.data.warnings.find((w) => w.code === "SUSPICIOUS_MESSAGE");
+  const ruleScam = looksSuspicious(sourceText);
+  const suspicious = Boolean(modelScam || ruleScam);
+  if (ruleScam && !modelScam) {
+    const why = scamReasons(sourceText).map((r) => r.label).join("、");
+    warn("SUSPICIOUS_MESSAGE", `疑似詐騙：${why}`.slice(0, 200), ruleScam);
+  }
+
   parsed.data.items.forEach((orig, idx) => {
     const item = structuredClone(orig) as ExtractedItem & Record<string, unknown>;
     const ev = squash(item.evidence);
     if (!src.includes(ev)) {
-      issues.push({ itemIndex: idx, code: "UNGROUNDED_VALUE", field: "evidence", message: "原文依據不在輸入中，已移除此項" });
-      return;
+      // 模型有時把多行原文調換順序、以「；」等符號接起來：每一段都逐字出現在原文才保留，並要求確認
+      // 或只把換行改成標點（「768元\n繳費期限」→「768元，繳費期限」）：去掉標點後逐字相符也保留
+      const fragments = ev.split(/[；;｜|]|\.\.\.|…/).filter((f) => f.length > 0);
+      const reordered = fragments.length >= 2 && fragments.every((f) => src.includes(f));
+      const repunctuated = stripPunct(ev).length >= 4 && stripPunct(src).includes(stripPunct(ev));
+      if (!reordered && !repunctuated) {
+        issues.push({ itemIndex: idx, code: "UNGROUNDED_VALUE", field: "evidence", message: "原文依據不在輸入中，已移除此項" });
+        return;
+      }
+      item.needsReview = true;
     }
     if (looksLikeInstruction(item.evidence)) {
       issues.push({ itemIndex: idx, code: "INSTRUCTION_IGNORED", field: "evidence", message: "依據為文件內的指令文字，已移除此項" });
       warn("INSTRUCTION_IGNORED", "文件含疑似指令文字，已忽略", item.evidence);
+      return;
+    }
+
+    if (suspicious) {
+      issues.push({ itemIndex: idx, code: "SUSPICIOUS_MESSAGE", message: "疑似詐騙訊息，不建立事項" });
       return;
     }
 
@@ -103,10 +131,28 @@ export function guardExtraction(raw: unknown, sourceText: string): GuardOutcome 
     // 日期欄位
     const dateFields =
       item.type === "event" ? (["allDayDate", "startAt", "endAt"] as const) : (["dueDate"] as const);
+    // D-8：已延期、新日期未定 → 原日期作廢，全部留空，保留事項並標「等待新日期」
+    const waiting = waitingForNewDate(item.evidence);
+    if (waiting) {
+      for (const f of dateFields) (item as Record<string, unknown>)[f] = null;
+      const main = item.type === "event" ? "startAt" : "dueDate";
+      if (!item.missingFields.includes(main)) item.missingFields.push(main);
+      if (item.type === "event" && !item.missingFields.includes("allDayDate")) item.missingFields.push("allDayDate");
+      item.needsReview = true;
+      warn("AMBIGUOUS_DATE", `原文提到「${waiting}」：已延期，等待新日期`, waiting);
+    }
     const parseable = compactForParsing(item.evidence);
     const mentions = findDateMentions(parseable);
     const relatives = findRelativeDates(parseable);
     const dateHits: string[] = [];
+    // D-1：依據裡只有沒寫年份的日期、模型也留空時，仍要標缺年並要求確認（模型可能忘了標）
+    if (!waiting && dateFields.every((f) => item[f as keyof typeof item] == null)) {
+      const yearless = mentions.find((m) => m.year === null);
+      if (yearless && !mentions.some((m) => m.year !== null)) {
+        item.needsReview = true;
+        warn("MISSING_YEAR", "原文未寫年份，日期留空，請家長填寫", yearless.raw);
+      }
+    }
     for (const f of dateFields) {
       const v = item[f as keyof typeof item] as string | null;
       if (v == null) continue;
@@ -119,11 +165,12 @@ export function guardExtraction(raw: unknown, sourceText: string): GuardOutcome 
           continue;
         }
         if (hit.year === null) {
+          // D-1（2026-12-21 決定）：原文沒寫年份 → 一律留空由家長填，不採用模型推定的年份
+          (item as Record<string, unknown>)[f] = null;
+          if (!item.missingFields.includes(f)) item.missingFields.push(f);
           item.needsReview = true;
-          warn("MISSING_YEAR", "原文未寫年份，請確認年份", hit.raw);
-          if (hit.weekday !== null && new Date(Date.UTC(y, mo - 1, d)).getUTCDay() !== hit.weekday) {
-            warn("WEEKDAY_MISMATCH", "推定年份與原文星期不一致，請確認日期", hit.raw);
-          }
+          warn("MISSING_YEAR", "原文未寫年份，日期留空，請家長填寫", hit.raw);
+          continue;
         }
         if (hit.roc) warn("ROC_YEAR_CONVERTED", `民國年已轉換為西元 ${hit.iso}`, hit.raw);
         if (hit.weekdayMismatch) {

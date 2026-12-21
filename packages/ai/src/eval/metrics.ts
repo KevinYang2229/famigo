@@ -27,6 +27,8 @@ export interface SampleScore {
   review: { required: number; flagged: number };
   totalValues: number;
   ungroundedValues: number;
+  /** D-7：是否為詐騙、是否被標為疑似詐騙（guard 之後） */
+  scam: { expected: boolean; flagged: boolean };
   meta: RunMeta;
 }
 
@@ -75,7 +77,7 @@ function countRawValues(raw: unknown): number {
 /**
  * @param guardSource 檢查層比對依據用的原文；影像流程傳入 OCR 文字（與正式環境相同），預設為樣本原文。
  */
-export function scoreSample(sample: EvalSample, raw: unknown, meta: RunMeta = {}, guardSource?: string): SampleScore {
+export function scoreSample(sample: Pick<EvalSample, "id" | "category" | "text" | "expected">, raw: unknown, meta: RunMeta = {}, guardSource?: string): SampleScore {
   const exp = sample.expected.items;
   const expDates = exp.filter((e) => e.type !== "checklist" && e.date && !e.dateMayBeNull).length;
   const expAmounts = exp.filter((e) => e.type === "payment" && e.amountMinor != null).length;
@@ -90,12 +92,14 @@ export function scoreSample(sample: EvalSample, raw: unknown, meta: RunMeta = {}
     review: { required: reviewRequired, flagged: 0 },
     totalValues: countRawValues(raw),
     ungroundedValues: 0,
+    scam: { expected: sample.expected.suspicious === true, flagged: false },
     meta,
   };
 
   const g = guardExtraction(raw, guardSource ?? sample.text);
   if (!g.ok) return base;
   base.jsonValid = true;
+  base.scam.flagged = g.result.warnings.some((w) => w.code === "SUSPICIOUS_MESSAGE");
   base.ungroundedValues = g.issues.filter((i) => i.code === "UNGROUNDED_VALUE").length;
 
   const preds = g.result.items;
@@ -184,6 +188,17 @@ export function aggregate(scores: SampleScore[]) {
     latencyP95Ms: p95(latencies),
     avgCostNtd: costs.length ? costs.reduce((a, b) => a + b, 0) / costs.length : null,
     avgCer: cers.length ? cers.reduce((a, b) => a + b, 0) / cers.length : null,
+    /** 詐騙被標出的比例；沒有詐騙樣本時為 null */
+    scamRecall: (() => {
+      const n = scores.filter((s) => s.scam.expected).length;
+      return n === 0 ? null : scores.filter((s) => s.scam.expected && s.scam.flagged).length / n;
+    })(),
+    /** 正常通知被誤標為詐騙的比例 */
+    scamFalsePositiveRate: ratio(
+      scores.filter((s) => !s.scam.expected && s.scam.flagged).length,
+      scores.filter((s) => !s.scam.expected).length,
+      0,
+    ),
   };
   const gate = {
     datePrecision: r.datePrecision >= GATE.datePrecision,

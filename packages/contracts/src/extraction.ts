@@ -26,6 +26,8 @@ export const WarningCode = z.enum([
   "INSTRUCTION_IGNORED",
   "LOW_QUALITY_INPUT",
   "NO_ACTIONABLE_ITEMS",
+  /** D-7：疑似詐騙（要求點連結輸入密碼、透過連結付款等）；不產生繳費事項，提示家長用官方管道查證 */
+  "SUSPICIOUS_MESSAGE",
 ]);
 export type WarningCode = z.infer<typeof WarningCode>;
 

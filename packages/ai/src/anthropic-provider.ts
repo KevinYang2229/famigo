@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { WarningCode } from "@famigo/contracts";
 import { buildExtractionPrompt, PROMPT_VERSION, type PromptInput } from "./prompt";
 import type { ExtractionProvider, ProviderResult } from "./provider";
 
@@ -48,20 +49,8 @@ export const EXTRACTION_JSON_SCHEMA = {
       items: {
         type: "object",
         properties: {
-          code: {
-            type: "string",
-            enum: [
-              "MISSING_YEAR",
-              "ROC_YEAR_CONVERTED",
-              "RELATIVE_DATE",
-              "WEEKDAY_MISMATCH",
-              "AMBIGUOUS_DATE",
-              "UNGROUNDED_VALUE",
-              "INSTRUCTION_IGNORED",
-              "LOW_QUALITY_INPUT",
-              "NO_ACTIONABLE_ITEMS",
-            ],
-          },
+          // 直接取自 Zod 契約，避免兩邊不一致
+          code: { type: "string", enum: [...WarningCode.options] },
           message: str,
           evidence: str,
         },

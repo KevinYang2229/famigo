@@ -105,3 +105,28 @@ describe("matching tolerates OCR unreadable marks in evidence", () => {
     expect(s.review).toEqual({ required: 1, flagged: 1 });
   });
 });
+
+describe("scam detection metrics (D-7)", () => {
+  const scam = {
+    id: "s1", category: "hh_suspicious", synthetic: true, referenceDate: "2026-12-21",
+    text: "【示範監理】您有交通罰鍰1,800元未繳，請立即點擊 https://example.test/fine 線上繳納，以免加重處罰。",
+    expected: { items: [], suspicious: true },
+  };
+  const flagged = { schemaVersion: "1", items: [], warnings: [{ code: "SUSPICIOUS_MESSAGE", message: "疑似詐騙" }] };
+  const quiet = { schemaVersion: "1", items: [], warnings: [] };
+
+  it("counts a flagged scam as detected and a flagged genuine notice as a false alarm", () => {
+    const r = aggregate([
+      scoreSample(scam, flagged),
+      scoreSample({ ...scam, id: "s2" }, quiet), // 規則仍會擋下（guard 會加警告）
+      scoreSample(sample, perfect),
+      scoreSample({ ...sample, id: "t2" }, { ...perfect, warnings: [{ code: "SUSPICIOUS_MESSAGE", message: "誤判" }] }),
+    ]);
+    expect(r.scamRecall).toBe(1);
+    expect(r.scamFalsePositiveRate).toBe(0.5);
+  });
+
+  it("reports scam recall as null when a set has no scams", () => {
+    expect(aggregate([scoreSample(sample, perfect)]).scamRecall).toBeNull();
+  });
+});
