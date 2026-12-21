@@ -1,0 +1,43 @@
+@import "tailwindcss";
+
+/* docs/08 品牌：主色、背景、文字、警示為規範值；螢光筆三色依事項類型 */
+@theme {
+  --color-brand: #176b60;
+  --color-brand-deep: #0f4a42;
+  --color-page: #f7f8f5;
+  --color-ink: #172b29;
+  --color-ink-soft: #4a5c59;
+  --color-line: #d7ddd9;
+  --color-warn: #b45309;
+  --color-warn-wash: #fdf3e7;
+  --color-hl-payment: #f3dda6;
+  --color-hl-payment-on: #e8c46e;
+  --color-hl-event: #cde6df;
+  --color-hl-event-on: #9fcfc2;
+  --color-hl-checklist: #d9e2ec;
+  --color-hl-checklist-on: #b3c4d6;
+  --radius-card: 16px;
+  --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+}
+
+html {
+  background: var(--color-page);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-text-size-adjust: 100%;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+/* 通知單下緣的回條撕線 */
+.slip-perforation {
+  background-image: radial-gradient(circle at 0 50%, var(--color-page) 9px, transparent 10px),
+    radial-gradient(circle at 100% 50%, var(--color-page) 9px, transparent 10px),
+    linear-gradient(to right, var(--color-line) 50%, transparent 50%);
+  background-size: 100% 100%, 100% 100%, 12px 2px;
+  background-repeat: no-repeat, no-repeat, repeat-x;
+  background-position: 0 0, 0 0, 0 50%;
+}

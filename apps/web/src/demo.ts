@@ -1,0 +1,140 @@
+import type { ExtractedItem, ExtractionResult } from "@famigo/contracts";
+
+export type ItemType = ExtractedItem["type"];
+type Warning = ExtractionResult["warnings"][number];
+
+export interface Hint {
+  /** review：需要家長確認；info：只是說明 */
+  tone: "review" | "info";
+  text: string;
+}
+
+export interface Draft {
+  key: string;
+  include: boolean;
+  type: ItemType;
+  title: string;
+  evidence: string;
+  date: string | null;
+  time: string | null;
+  amountMinor: number | null;
+  entries: string[];
+  hints: Hint[];
+}
+
+export interface Task {
+  id: string;
+  title: string;
+  type: ItemType;
+  date: string | null;
+  time: string | null;
+  amountMinor: number | null;
+  entries: string[];
+  done: boolean;
+}
+
+const squash = (s: string) => s.replace(/[\s。，、]/g, "");
+const related = (item: ExtractedItem, w: Warning) => {
+  if (!w.evidence) return false;
+  const a = squash(item.evidence);
+  const b = squash(w.evidence);
+  return a.includes(b) || b.includes(a);
+};
+
+const itemDate = (i: ExtractedItem): string | null =>
+  i.type === "event" ? (i.allDayDate ?? i.startAt?.slice(0, 10) ?? null) : i.dueDate;
+const itemTime = (i: ExtractedItem): string | null => (i.type === "event" && i.startAt ? i.startAt.slice(11, 16) : null);
+
+/** 把 AI 的警告轉成給家長看的白話提示；同一句不重複。 */
+export function hintsFor(item: ExtractedItem, warnings: Warning[]): Hint[] {
+  const out: Hint[] = [];
+  const add = (h: Hint) => {
+    if (!out.some((x) => x.text === h.text)) out.push(h);
+  };
+  const date = itemDate(item);
+  for (const w of warnings.filter((w) => related(item, w))) {
+    if (w.code === "MISSING_YEAR") add({ tone: "review", text: "原文沒寫年份，先填了最近的日期，請確認年份" });
+    if (w.code === "ROC_YEAR_CONVERTED") add({ tone: "info", text: "原文是民國年，已換成西元" });
+    if (w.code === "WEEKDAY_MISMATCH") add({ tone: "review", text: "日期和星期對不上，請確認哪個才對" });
+    if (w.code === "RELATIVE_DATE" && date) add({ tone: "review", text: "原文用「明天」這類說法，請確認日期" });
+    if (w.code === "LOW_QUALITY_INPUT") add({ tone: "review", text: "原文有看不清楚的字，請對照通知確認" });
+    if (w.code === "UNGROUNDED_VALUE") add({ tone: "review", text: "有些內容在原文找不到，已經留空" });
+  }
+  if (!date) add({ tone: "review", text: "原文沒有明確日期，需要的話請自己填" });
+  if (item.type === "payment" && item.amountMinor == null) add({ tone: "review", text: "原文沒有明確金額，需要的話請自己填" });
+  if (item.needsReview && !out.some((h) => h.tone === "review")) add({ tone: "review", text: "請對照原文確認" });
+  return out;
+}
+
+export function draftsFrom(result: ExtractionResult): Draft[] {
+  return result.items.map((item, i) => ({
+    key: `${i}`,
+    include: true,
+    type: item.type,
+    title: item.title,
+    evidence: item.evidence,
+    date: itemDate(item),
+    time: itemTime(item),
+    amountMinor: item.type === "payment" ? item.amountMinor : null,
+    entries: item.type === "checklist" ? item.entries : [],
+    hints: hintsFor(item, result.warnings),
+  }));
+}
+
+let seq = 0;
+export function toTask(d: Draft): Task {
+  seq += 1;
+  return {
+    id: `t${seq}`,
+    title: d.title.trim() || "未命名事項",
+    type: d.type,
+    date: d.date || null, // 不明日期保持空白，不預設為今天（docs/03 F08）
+    time: d.time,
+    amountMinor: d.amountMinor,
+    entries: d.entries,
+    done: false,
+  };
+}
+
+export interface Range {
+  index: number;
+  start: number;
+  end: number;
+}
+
+/** 找出每段原文依據在通知中的位置，用來畫螢光筆。 */
+export function evidenceRanges(text: string, evidences: string[]): Range[] {
+  const out: Range[] = [];
+  evidences.forEach((ev, index) => {
+    for (const candidate of [ev, ev.replace(/[。，]$/, "")]) {
+      const start = text.indexOf(candidate);
+      if (start >= 0) {
+        out.push({ index, start, end: start + candidate.length });
+        return;
+      }
+    }
+  });
+  return out.sort((a, b) => a.start - b.start);
+}
+
+const dayDiff = (a: string, b: string) => Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000);
+
+export function groupTasks(tasks: Task[], today: string) {
+  const dated = tasks.filter((t) => t.date).sort((a, b) => a.date!.localeCompare(b.date!));
+  return {
+    overdue: dated.filter((t) => dayDiff(t.date!, today) < 0),
+    soon: dated.filter((t) => dayDiff(t.date!, today) >= 0 && dayDiff(t.date!, today) <= 7),
+    later: dated.filter((t) => dayDiff(t.date!, today) > 7),
+    undated: tasks.filter((t) => !t.date),
+  };
+}
+
+const WD = ["日", "一", "二", "三", "四", "五", "六"];
+export function formatDate(iso: string, today?: string): string {
+  const [y, m, d] = iso.split("-").map(Number) as [number, number, number];
+  const wd = WD[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  const sameYear = today ? today.slice(0, 4) === iso.slice(0, 4) : false;
+  return `${sameYear ? "" : `${y}/`}${m}/${d}（${wd}）`;
+}
+
+export const TYPE_LABEL: Record<ItemType, string> = { payment: "繳費", event: "行程", checklist: "準備" };
