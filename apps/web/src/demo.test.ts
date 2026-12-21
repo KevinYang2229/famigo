@@ -28,12 +28,32 @@ describe("hintsFor", () => {
   });
 });
 
+describe("hintsFor ambiguous dates", () => {
+  it("explains a deadline that may be postponed", () => {
+    const n = notice("deid-postal-pickup-01");
+    const r = n.result as ExtractionResult;
+    expect(hintsFor(r.items[0]!, r.warnings).map((h) => h.text)).toContain("期限可能會變動（例如遇假日順延），請確認");
+  });
+});
+
 describe("evidenceRanges", () => {
   it("locates each evidence in the notice text", () => {
     const n = notice("syn-multi_item-01");
     const ranges = evidenceRanges(n.text, (n.result as ExtractionResult).items.map((i) => i.evidence));
     expect(ranges).toHaveLength(3);
     for (const r of ranges) expect(n.text.slice(r.start, r.end)).toBe((n.result as ExtractionResult).items[r.index]!.evidence);
+  });
+
+  it("matches evidence across line breaks the model wrote as spaces", () => {
+    const ranges = evidenceRanges("截止日為12月31日止\n請攜帶印章。", ["12月31日止 請攜帶印章"]);
+    expect(ranges).toEqual([{ index: 0, start: 4, end: 17 }]);
+  });
+
+  it("highlights every item of every demo notice", () => {
+    for (const n of data.notices) {
+      const items = (n.result as ExtractionResult).items;
+      expect(evidenceRanges(n.text, items.map((i) => i.evidence)), n.id).toHaveLength(items.length);
+    }
   });
 });
 

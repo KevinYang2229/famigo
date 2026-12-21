@@ -7,7 +7,7 @@
     "test": "vitest run && pnpm --filter @famigo/web test",
     "web:dev": "pnpm --filter @famigo/web dev",
     "web:build": "pnpm --filter @famigo/web build",
-    "web:data": "tsx scripts/export-demo-data.ts",
+    "web:data": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/export-demo-data.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "samples:generate": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/generate-samples.ts",
     "eval": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/run-eval.ts",

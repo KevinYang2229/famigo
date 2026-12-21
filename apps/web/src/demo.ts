@@ -55,6 +55,7 @@ export function hintsFor(item: ExtractedItem, warnings: Warning[]): Hint[] {
   for (const w of warnings.filter((w) => related(item, w))) {
     if (w.code === "MISSING_YEAR") add({ tone: "review", text: "原文沒寫年份，先填了最近的日期，請確認年份" });
     if (w.code === "ROC_YEAR_CONVERTED") add({ tone: "info", text: "原文是民國年，已換成西元" });
+    if (w.code === "AMBIGUOUS_DATE") add({ tone: "review", text: "期限可能會變動（例如遇假日順延），請確認" });
     if (w.code === "WEEKDAY_MISMATCH") add({ tone: "review", text: "日期和星期對不上，請確認哪個才對" });
     if (w.code === "RELATIVE_DATE" && date) add({ tone: "review", text: "原文用「明天」這類說法，請確認日期" });
     if (w.code === "LOW_QUALITY_INPUT") add({ tone: "review", text: "原文有看不清楚的字，請對照通知確認" });
@@ -107,9 +108,15 @@ export function evidenceRanges(text: string, evidences: string[]): Range[] {
   const out: Range[] = [];
   evidences.forEach((ev, index) => {
     for (const candidate of [ev, ev.replace(/[。，]$/, "")]) {
-      const start = text.indexOf(candidate);
-      if (start >= 0) {
-        out.push({ index, start, end: start + candidate.length });
+      // 模型常把原文的換行寫成空白：空白處允許對應任何（或沒有）空白、換行
+      const pattern = candidate
+        .trim()
+        .split(/\s+/)
+        .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+        .join("\\s*");
+      const m = pattern ? new RegExp(pattern).exec(text) : null;
+      if (m) {
+        out.push({ index, start: m.index, end: m.index + m[0].length });
         return;
       }
     }
