@@ -14,6 +14,7 @@ for (const [w, h] of [[360, 780], [375, 812], [1280, 900]] as const) {
   await page.goto("http://localhost:4318/");
   const states: [string, () => Promise<void>][] = [
     ["初始", async () => {}],
+    ["個人通知", async () => page.getByRole("radio", { name: "整理我的通知" }).locator("..").click()],
     ["沒寫年份", async () => page.getByText("沒寫年份的期限", { exact: true }).click()],
     ["夾帶指示", async () => page.getByText("夾帶奇怪指示的通知", { exact: true }).click()],
     ["建立後", async () => page.getByRole("button", { name: /建立 \d+ 件事/ }).click()],

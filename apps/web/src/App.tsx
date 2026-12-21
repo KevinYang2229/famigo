@@ -1,3 +1,5 @@
+import { MyNoticeForm, type MyNoticeDone } from "./MyNotice";
+import { taipeiToday } from "./poc";
 import { scamReasons, type ScamSignal } from "@famigo/core/scam";
 import { useMemo, useState } from "react";
 import type { ExtractionResult } from "@famigo/contracts";
@@ -17,7 +19,7 @@ import {
 } from "./demo";
 
 const notices = data.notices.map((n) => ({ ...n, result: n.result as ExtractionResult }));
-const TODAY = notices[0]!.referenceDate;
+
 
 const HL: Record<ItemType, { off: string; on: string; swatch: string }> = {
   payment: { off: "bg-hl-payment", on: "bg-hl-payment-on", swatch: "bg-hl-payment-on" },
@@ -27,15 +29,22 @@ const HL: Record<ItemType, { off: string; on: string; swatch: string }> = {
 
 export default function App() {
   const [noticeIdx, setNoticeIdx] = useState(0);
-  const notice = notices[noticeIdx]!;
+  const mine = noticeIdx === -1;
+  const [personal, setPersonal] = useState<MyNoticeDone | null>(null);
+  const notice = personal ? { ...personal, id: "personal" } : notices[noticeIdx] ?? notices[0]!;
+  const today = mine ? personal?.referenceDate ?? taipeiToday() : notice.referenceDate;
+  const disclaimer = mine ? "試用結果可能有誤，請對照原始通知確認。重新整理頁面會清空待辦。" : DISCLAIMER;
   const [drafts, setDrafts] = useState<Draft[]>(() => draftsFrom(notice.result));
   const [active, setActive] = useState<number | null>(null);
-  const [tasks, setTasks] = useState<Task[]>([]);
+  const demoTasks = useState<Task[]>([]);
+  const personalTasks = useState<Task[]>([]);
+  const [tasks, setTasks] = mine ? personalTasks : demoTasks;
   const [justCreated, setJustCreated] = useState<string[] | null>(null);
 
   const pick = (i: number) => {
+    setPersonal(null);
     setNoticeIdx(i);
-    setDrafts(draftsFrom(notices[i]!.result));
+    setDrafts(i < 0 ? [] : draftsFrom(notices[i]!.result));
     setActive(null);
     setJustCreated(null);
   };
@@ -64,10 +73,10 @@ export default function App() {
       <header className="border-b border-line bg-page/95">
         <div className="mx-auto flex max-w-[1120px] items-baseline justify-between gap-4 px-4 py-3 sm:px-6">
           <p className="text-lg font-bold tracking-wide text-brand">
-            Famigo <span className="ml-1 text-sm font-medium text-ink-soft">示範</span>
+            Famigo <span className="ml-1 text-sm font-medium text-ink-soft">{mine ? "受邀試用" : "示範"}</span>
           </p>
           <p className="text-sm text-ink-soft">
-            示範日期 <time dateTime={TODAY}>{formatDate(TODAY)}</time>
+            {mine ? "整理日期" : "示範日期"} <time dateTime={today}>{formatDate(today)}</time>
           </p>
         </div>
       </header>
@@ -78,13 +87,15 @@ export default function App() {
           <span className="inline-block">變成有人負責的待辦</span>
         </h1>
         <p className="mt-3 max-w-[36em] leading-relaxed text-ink-soft">
-          選一張範例通知，看 Famigo 整理出哪些事。每一件都標出原文在哪裡，由你確認後才會建立。
+          選一張範例通知，或用邀請碼整理自己的通知。每一件都標出原文在哪裡，由你確認後才會建立。
         </p>
 
         <fieldset className="mt-6 min-w-0">
-          <legend className="mb-2 text-sm font-medium text-ink-soft">選一張範例通知</legend>
+          <legend className="mb-2 text-sm font-medium text-ink-soft">選擇通知</legend>
           <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0" role="radiogroup">
-            {notices.map((n, i) => (
+            {[{ id: "mine", label: "整理我的通知" }, ...notices].map((n, index) => {
+              const i = index - 1;
+              return (
               <label
                 key={n.id}
                 className={`relative flex min-h-11 shrink-0 cursor-pointer items-center rounded-full border px-4 text-[0.95rem] motion-safe:transition-colors has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-brand ${
@@ -94,10 +105,23 @@ export default function App() {
                 <input type="radio" name="notice" className="sr-only" checked={i === noticeIdx} onChange={() => pick(i)} />
                 {n.label}
               </label>
-            ))}
+            );})}
           </div>
         </fieldset>
 
+        {mine && !personal ? (
+          <MyNoticeForm onDone={(result) => {
+            setPersonal(result);
+            setDrafts(draftsFrom(result.result));
+          }} />
+        ) : (
+          <>
+          {personal && (
+            <div className="mt-4">
+              <button className="min-h-11 font-semibold text-brand underline" onClick={() => pick(-1)}>再整理一則</button>
+              {personal.quality === "low" && <p role="alert">照片辨識品質較低，請逐項對照照片確認。</p>}
+            </div>
+          )}
         <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-10">
           {/* 通知原文固定在上方：捲動看候選事項時，隨時能對照原文 */}
           <div
@@ -120,7 +144,7 @@ export default function App() {
               </p>
             )}
             <p className="mt-4 hidden text-sm leading-relaxed text-ink-soft lg:block">
-              {DISCLAIMER}
+              {disclaimer}
             </p>
           </div>
 
@@ -166,6 +190,7 @@ export default function App() {
                   {drafts.map((d, i) => (
                     <li key={`${notice.id}-${d.key}`}>
                       <CandidateCard
+                        today={today}
                         draft={d}
                         active={active === i}
                         onActivate={() => setActive(i)}
@@ -189,13 +214,16 @@ export default function App() {
 
             {tasks.length > 0 && (
               <TaskList
+                today={today}
                 tasks={tasks}
                 onToggle={(id) => setTasks((ts) => ts.map((t) => (t.id === id ? { ...t, done: !t.done } : t)))}
               />
             )}
-            <p className="mt-8 text-sm leading-relaxed text-ink-soft lg:hidden">{DISCLAIMER}</p>
+            <p className="mt-8 text-sm leading-relaxed text-ink-soft lg:hidden">{disclaimer}</p>
           </div>
         </div>
+          </>
+        )}
       </main>
     </div>
   );
@@ -292,7 +320,7 @@ function NoticeSlip({
 
   return (
     <figure className="overflow-hidden rounded-card bg-white shadow-[0_1px_2px_rgba(23,43,41,0.06),0_8px_24px_-12px_rgba(23,43,41,0.18)]">
-      <figcaption className="sr-only">範例通知單原文</figcaption>
+      <figcaption className="sr-only">通知單原文</figcaption>
       <p className="whitespace-pre-line px-6 pb-7 pt-6 text-[1.05rem] leading-[2.1] tracking-wide sm:px-8 sm:text-[1.125rem]">
         {parts.map((p, i) => {
           if (p.kind === "plain") return <span key={i}>{p.text}</span>;
@@ -333,11 +361,13 @@ function NoticeSlip({
 }
 
 function CandidateCard({
+  today,
   draft: d,
   active,
   onActivate,
   onChange,
 }: {
+  today: string;
   draft: Draft;
   active: boolean;
   onActivate: () => void;
@@ -432,7 +462,7 @@ function CandidateCard({
             {d.availableFrom && (
               <div className="flex gap-2">
                 <dt className="shrink-0 text-ink-soft">可以辦理</dt>
-                <dd>{formatAvailableFrom(d.availableFrom, TODAY)}</dd>
+                <dd>{formatAvailableFrom(d.availableFrom, today)}</dd>
               </div>
             )}
             {d.hoursNote && (
@@ -493,8 +523,8 @@ function Field({ label, htmlFor, children }: { label: string; htmlFor: string; c
   );
 }
 
-function TaskList({ tasks, onToggle }: { tasks: Task[]; onToggle: (id: string) => void }) {
-  const g = groupTasks(tasks, TODAY);
+function TaskList({ today, tasks, onToggle }: { today: string; tasks: Task[]; onToggle: (id: string) => void }) {
+  const g = groupTasks(tasks, today);
   const groups: [string, Task[]][] = [
     ["已經過期", g.overdue],
     ["這 7 天內", g.soon],
@@ -505,7 +535,7 @@ function TaskList({ tasks, onToggle }: { tasks: Task[]; onToggle: (id: string) =
   return (
     <section aria-label="待辦清單" className="mt-10">
       <h2 className="text-xl font-bold">你的待辦</h2>
-      <p className="mt-1 text-[0.95rem] text-ink-soft">以示範日期 {formatDate(TODAY)} 排序。重新整理頁面後就會清空。</p>
+      <p className="mt-1 text-[0.95rem] text-ink-soft">以日期 {formatDate(today)} 排序。重新整理頁面後就會清空。</p>
       {groups
         .filter(([, ts]) => ts.length > 0)
         .map(([name, ts]) => (
@@ -527,10 +557,10 @@ function TaskList({ tasks, onToggle }: { tasks: Task[]; onToggle: (id: string) =
                     <p className="font-medium">{t.title}</p>
                     <p className="mt-0.5 flex flex-wrap gap-x-3 text-sm text-ink-soft">
                       <span>{TYPE_LABEL[t.type]}</span>
-                      {t.date && <span>{formatDate(t.date, TODAY)}{t.time ? ` ${t.time}` : ""}</span>}
+                      {t.date && <span>{formatDate(t.date, today)}{t.time ? ` ${t.time}` : ""}</span>}
                       {t.waitingNewDate && <span>已延期，收到新通知再填日期</span>}
                       {t.location && <span>{t.location}</span>}
-                      {t.availableFrom && <span>{formatAvailableFrom(t.availableFrom, TODAY)}可辦理</span>}
+                      {t.availableFrom && <span>{formatAvailableFrom(t.availableFrom, today)}可辦理</span>}
                       {t.amountMinor != null && <span>{formatTwd(t.amountMinor)}</span>}
                       {t.entries.length > 0 && <span>{t.entries.join("、")}</span>}
                     </p>
