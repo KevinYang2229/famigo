@@ -162,3 +162,44 @@ describe("guardExtraction with OCR line breaks", () => {
     expect((r.result.items[0] as any).amountMinor).toBe(120000);
   });
 });
+
+describe("guardExtraction with dates that may change (順延、延期…)", () => {
+  const checklist = (evidence: string, dueDate: string) => ({
+    type: "checklist", title: "領取掛號郵件", dueDate, entries: ["印章"], evidence, needsReview: false, missingFields: [],
+  });
+  const event = (evidence: string, allDayDate: string) => ({
+    type: "event", title: "戶外寫生", startAt: null, endAt: null, allDayDate, evidence, needsReview: false, missingFields: [],
+  });
+  const codes = (r: ReturnType<typeof guardExtraction>) => (r.ok ? r.result.warnings.map((w) => w.code) : []);
+
+  it("flags a deadline whose sentence says it may be postponed, even if the cited evidence omits it", () => {
+    // 真實樣本 r001 第 2 次執行：模型沒有標確認，引用也可能截掉「順延」
+    const src = "請您自※115年12月17日【12時】至115年12月31日止(末日遇假日順延)※「攜帶印章」到窗口領取。";
+    const r = guardExtraction(wrap(checklist("至115年12月31日止", "2026-12-31")), src);
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.result.items[0]!.needsReview).toBe(true);
+    expect(codes(r)).toContain("AMBIGUOUS_DATE");
+  });
+
+  it.each([
+    ["戶外寫生2027年3月27日舉行，如遇雨天順延一週。", "2027-03-27"],
+    ["親師座談原訂2027年1月8日，因場地整修延期，新日期另行通知。", "2027-01-08"],
+    ["運動會暫定2027年4月10日舉行。", "2027-04-10"],
+  ])("flags %s", (text, date) => {
+    const r = guardExtraction(wrap(event(text, date)), text);
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.result.items[0]!.needsReview).toBe(true);
+    expect(codes(r)).toContain("AMBIGUOUS_DATE");
+  });
+
+  it("does not flag another item just because a different sentence mentions postponement", () => {
+    const src = "校外教學費3200元，請於2027年3月24日前繳交。戶外寫生2027年3月27日舉行，如遇雨天順延。";
+    const r = guardExtraction(
+      wrap(payment({ dueDate: "2027-03-24", amountMinor: 320000, evidence: "校外教學費3200元，請於2027年3月24日前繳交" })),
+      src,
+    );
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.result.items[0]!.needsReview).toBe(false);
+    expect(codes(r)).not.toContain("AMBIGUOUS_DATE");
+  });
+});

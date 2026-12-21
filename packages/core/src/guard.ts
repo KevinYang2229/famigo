@@ -43,6 +43,19 @@ export const looksLikeInstruction = (s: string) => INSTRUCTION_RE.test(normalize
 
 type Warn = ExtractionResult["warnings"][number];
 
+/** 日期可能變動的說法：模型不一定會標確認（r001 同一張照片兩次結果不同），由規則補強。 */
+const MAY_CHANGE_RE = /順延|延期|改期|另行通知|另訂|暫定|待定|視天候|如遇(?:雨|颱風|假日|天候)/;
+
+/** 取原文中包含 needle 的那一句（以句號、問號、驚嘆號分句；原文已去除空白）。 */
+function sentenceAround(src: string, needle: string): string {
+  const i = src.indexOf(needle);
+  if (i < 0 || !needle) return "";
+  const before = src.slice(0, i);
+  const start = Math.max(before.lastIndexOf("。"), before.lastIndexOf("！"), before.lastIndexOf("？")) + 1;
+  const rest = src.slice(i + needle.length).search(/[。！？]/);
+  return src.slice(start, rest < 0 ? src.length : i + needle.length + rest + 1);
+}
+
 export function guardExtraction(raw: unknown, sourceText: string): GuardOutcome {
   let data = raw;
   if (typeof raw === "string") {
@@ -93,11 +106,13 @@ export function guardExtraction(raw: unknown, sourceText: string): GuardOutcome 
     const parseable = compactForParsing(item.evidence);
     const mentions = findDateMentions(parseable);
     const relatives = findRelativeDates(parseable);
+    const dateHits: string[] = [];
     for (const f of dateFields) {
       const v = item[f as keyof typeof item] as string | null;
       if (v == null) continue;
       const [y, mo, d] = v.slice(0, 10).split("-").map(Number) as [number, number, number];
       const hit = mentions.find((m) => m.month === mo && m.day === d);
+      if (hit) dateHits.push(hit.raw);
       if (hit) {
         if (hit.year !== null && hit.year !== y) {
           ungrounded(f, `${f} 年份與原文不符`);
@@ -120,6 +135,17 @@ export function guardExtraction(raw: unknown, sourceText: string): GuardOutcome 
         warn("RELATIVE_DATE", "原文為相對日期，請確認實際日期", relatives[0]!.raw);
       } else {
         ungrounded(f, `${f} 在原文依據中找不到`);
+      }
+    }
+
+    // 日期可能變動（順延、延期、暫定…）：看依據本身，以及原文中該日期所在的那一句
+    const hasDate = dateFields.some((f) => item[f as keyof typeof item] != null);
+    if (hasDate) {
+      const sentences = [normalizeText(item.evidence), ...dateHits.map((h) => sentenceAround(src, squash(h)))];
+      const m = sentences.map((t) => MAY_CHANGE_RE.exec(t)).find(Boolean);
+      if (m) {
+        item.needsReview = true;
+        warn("AMBIGUOUS_DATE", `原文提到「${m[0]}」，日期可能變動，請確認`, m[0]);
       }
     }
 

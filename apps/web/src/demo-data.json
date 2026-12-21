@@ -225,6 +225,11 @@
             "code": "ROC_YEAR_CONVERTED",
             "message": "民國年已轉換為西元 2026-12-31",
             "evidence": "115年12月31日"
+          },
+          {
+            "code": "AMBIGUOUS_DATE",
+            "message": "原文提到「順延」，日期可能變動，請確認",
+            "evidence": "順延"
           }
         ]
       }
