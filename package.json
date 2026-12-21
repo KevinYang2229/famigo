@@ -1,0 +1,28 @@
+{
+  "name": "famigo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.0",
+  "scripts": {
+    "test": "vitest run && pnpm --filter @famigo/web test",
+    "web:dev": "pnpm --filter @famigo/web dev",
+    "web:build": "pnpm --filter @famigo/web build",
+    "web:data": "tsx scripts/export-demo-data.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "samples:generate": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/generate-samples.ts",
+    "eval": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/run-eval.ts",
+    "cost": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/cost-report.ts",
+    "images:render": "tsx scripts/render-images.mts",
+    "real:new": "tsx scripts/real-samples.ts new",
+    "real:check": "tsx scripts/real-samples.ts check",
+    "model:run": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/run-model.ts"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
+    "@napi-rs/canvas": "^1.2.1",
+    "@types/node": "^24.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
