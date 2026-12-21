@@ -11,6 +11,7 @@
     "resolveJsonModule": true,
     "types": ["vitest/globals", "@testing-library/jest-dom"],
     "paths": {
+      "@famigo/contracts/poc-constants": ["../../packages/contracts/src/poc-constants.ts"],
       "@famigo/contracts": ["../../packages/contracts/src/index.ts"],
       "@famigo/core/amounts": ["../../packages/core/src/amounts.ts"],
       "@famigo/core/scam": ["../../packages/core/src/scam.ts"],
