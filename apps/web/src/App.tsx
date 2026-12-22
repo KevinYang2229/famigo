@@ -56,7 +56,7 @@ export default function App() {
 
   const chosen = drafts.filter((d) => d.include);
   const create = () => {
-    const created = chosen.map(toTask);
+    const created = chosen.map((d) => toTask(d));
     setTasks((ts) => [...ts, ...created]);
     setJustCreated(created.map((t) => t.id));
   };

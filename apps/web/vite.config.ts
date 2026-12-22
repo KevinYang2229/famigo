@@ -37,6 +37,7 @@ export default defineConfig({
       "@famigo/core/amounts": r("../../packages/core/src/amounts.ts"),
       "@famigo/core/scam": r("../../packages/core/src/scam.ts"),
       "@famigo/core/postponed": r("../../packages/core/src/postponed.ts"),
+      "@famigo/core/review": r("../../packages/core/src/review.ts"),
       "@famigo/core": r("../../packages/core/src/index.ts"),
     },
   },
