@@ -20,10 +20,10 @@ index e52b6d089f8625d399c371daf14a9fe010d5fede..08b5e6f29ff19da09d515658f9429ce7
  
      private func toJson(data: [SharedMediaFile]?) -> String? {
 diff --git a/plugin/build/ios/ShareExtensionViewController.swift b/plugin/build/ios/ShareExtensionViewController.swift
-index f1f4b726dfe3a7bd9e341e74c6d09b22becddf2f..9974693d8385ab1fb2ee65430ca8c452f0b3ccc1 100644
+index f1f4b726dfe3a7bd9e341e74c6d09b22becddf2f..263ea37f80954b24f4400e2c6400596e8f79f16d 100644
 --- a/plugin/build/ios/ShareExtensionViewController.swift
 +++ b/plugin/build/ios/ShareExtensionViewController.swift
-@@ -489,25 +489,19 @@ class ShareViewController: UIViewController {
+@@ -489,25 +489,34 @@ class ShareViewController: UIViewController {
      }
    }
  
@@ -48,11 +48,26 @@ index f1f4b726dfe3a7bd9e341e74c6d09b22becddf2f..9974693d8385ab1fb2ee65430ca8c452
 +    DispatchQueue.main.async {
 +      let alert = UIAlertController(
 +        title: "已傳送到 Famigo", message: "打開 Famigo 就能整理這則通知。", preferredStyle: .alert)
-+      let action = UIAlertAction(title: "好", style: .default) { _ in
-+        self.extensionContext?.completeRequest(returningItems: [], completionHandler: nil)
++      // D-15：「打開 Famigo」先讓來源 App 收掉分享視窗（completeRequest），收完才開 App，
++      // 避免之前「邊跳轉邊結束」讓 LINE 卡住。若仍卡住，就只保留「好」。
++      var application: UIApplication? = nil
++      var responder = self as UIResponder?
++      while responder != nil {
++        if let app = responder as? UIApplication { application = app; break }
++        responder = responder!.next
++      }
++      let url = URL(string: "\(self.shareProtocol)://")!
++      if let app = application {
++        alert.addAction(UIAlertAction(title: "打開 Famigo", style: .default) { _ in
++          self.extensionContext?.completeRequest(returningItems: [], completionHandler: { _ in
++            DispatchQueue.main.async { app.open(url, options: [:], completionHandler: nil) }
++          })
++        })
        }
 -      responder = responder!.next
-+      alert.addAction(action)
++      alert.addAction(UIAlertAction(title: "好", style: .cancel) { _ in
++        self.extensionContext?.completeRequest(returningItems: [], completionHandler: nil)
++      })
 +      self.present(alert, animated: true, completion: nil)
      }
 -    extensionContext!.completeRequest(returningItems: [], completionHandler: nil)

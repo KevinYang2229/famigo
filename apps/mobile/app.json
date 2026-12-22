@@ -48,6 +48,12 @@
           "cameraPermission": "讓你拍下紙本通知來整理。",
           "microphonePermission": false
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "enableRemoteNotifications": false
+        }
       ]
     ]
   }

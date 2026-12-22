@@ -16,7 +16,8 @@ import { splitWearItems } from "@famigo/contracts/src/display";
 import { draftsFrom, formatDate, groupTasks, mapUrl, TYPE_LABEL, type Draft, type Task } from "@famigo/core/src/review";
 import { preparePhoto } from "./src/photo";
 import { usePendingShare } from "./src/usePendingShare";
-import { addFromDrafts, removeTask, toggleTask, updateDraft } from "./src/taskStore";
+import { addFromDrafts, editTask, removeTask, toggleTask, updateDraft } from "./src/taskStore";
+import { rescheduleReminders } from "./src/notify";
 import { loadTasks, saveTasks } from "./src/storage";
 
 const ENDPOINT = "https://famigo-demo.vercel.app/api/poc/extract";
@@ -25,7 +26,7 @@ const K_CONSENT = "famigo.consent";
 const C = { brand: "#176B60", bg: "#F7F8F5", ink: "#172B29", soft: "#4A5C59", line: "#D9DED8", warn: "#B45309", warnBg: "#FEF3E2" };
 
 type Source = Exclude<ShareClass, { kind: "unsupported" }>;
-type Screen = { k: "list" } | { k: "new" } | { k: "review"; data: PocResult; drafts: Draft[] };
+type Screen = { k: "list" } | { k: "new" } | { k: "review"; data: PocResult; drafts: Draft[] } | { k: "edit"; id: string };
 
 export default function App() {
   return (
@@ -57,7 +58,12 @@ function Main() {
   const commit = (next: Task[]) => {
     setTasks(next);
     void saveTasks(next);
+    void rescheduleReminders(next).catch(() => undefined);
   };
+  // 開 App 時依現有待辦重排一次提醒（例如重裝後）
+  useEffect(() => {
+    if (tasks.length) void rescheduleReminders(tasks).catch(() => undefined);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const done = () => {
     clearShare();
     setSource(null);
@@ -67,7 +73,21 @@ function Main() {
   return (
     <SafeAreaView style={s.page}>
       <StatusBar style="dark" />
-      {screen.k === "list" && <TaskScreen tasks={tasks} onNew={() => setScreen({ k: "new" })} onChange={commit} />}
+      {screen.k === "list" && <TaskScreen tasks={tasks} onNew={() => setScreen({ k: "new" })} onEdit={(id) => setScreen({ k: "edit", id })} onChange={commit} />}
+      {screen.k === "edit" && (
+        <EditScreen
+          task={tasks.find((t) => t.id === screen.id)}
+          onSave={(patch) => {
+            commit(editTask(tasks, screen.id, patch));
+            setScreen({ k: "list" });
+          }}
+          onDelete={() => {
+            commit(removeTask(tasks, screen.id));
+            setScreen({ k: "list" });
+          }}
+          onCancel={() => setScreen({ k: "list" })}
+        />
+      )}
       {screen.k === "new" && (
         <NewScreen source={source} setSource={setSource} onCancel={done} onResult={(data) => setScreen({ k: "review", data, drafts: draftsFrom(data.result) })} />
       )}
@@ -89,7 +109,7 @@ function Main() {
 
 /* ───────── 待辦清單 ───────── */
 
-function TaskScreen({ tasks, onNew, onChange }: { tasks: Task[]; onNew: () => void; onChange: (t: Task[]) => void }) {
+function TaskScreen({ tasks, onNew, onEdit, onChange }: { tasks: Task[]; onNew: () => void; onEdit: (id: string) => void; onChange: (t: Task[]) => void }) {
   const today = taipeiToday();
   const g = groupTasks(tasks, today);
   const groups: [string, Task[]][] = [
@@ -121,16 +141,16 @@ function TaskScreen({ tasks, onNew, onChange }: { tasks: Task[]; onNew: () => vo
           <View key={name} style={{ gap: 8 }}>
             <Text style={[s.groupTitle, name === "已經過期" && { color: C.warn }]}>{name}</Text>
             {list.map((t) => (
-              <TaskRow key={t.id} t={t} today={today} onToggle={() => onChange(toggleTask(tasks, t.id))} onDelete={() => confirmDelete(t)} />
+              <TaskRow key={t.id} t={t} today={today} onToggle={() => onChange(toggleTask(tasks, t.id))} onEdit={() => onEdit(t.id)} onDelete={() => confirmDelete(t)} />
             ))}
           </View>
         ))}
-      <Text style={s.small}>待辦只存在這支手機，刪除 App 就會一起刪除。長按一件事可以刪除。</Text>
+      <Text style={s.small}>點方框標示完成，點內容可以修改，長按可以刪除。待辦只存在這支手機，刪除 App 就會一起刪除。前一天晚上 8 點和當天早上 7:30 會提醒；通知不顯示事項名稱。</Text>
     </ScrollView>
   );
 }
 
-function TaskRow({ t, today, onToggle, onDelete }: { t: Task; today: string; onToggle: () => void; onDelete: () => void }) {
+function TaskRow({ t, today, onToggle, onEdit, onDelete }: { t: Task; today: string; onToggle: () => void; onEdit: () => void; onDelete: () => void }) {
   const wear = t.type === "event" ? splitWearItems(t.title) : { base: t.title, items: [] };
   const meta = [
     TYPE_LABEL[t.type],
@@ -139,16 +159,18 @@ function TaskRow({ t, today, onToggle, onDelete }: { t: Task; today: string; onT
   ].filter(Boolean);
   const tags = [...t.entries, ...wear.items];
   return (
-    <Pressable
-      onPress={onToggle}
-      onLongPress={onDelete}
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked: t.done }}
-      accessibilityHint="點一下標示完成，長按可刪除"
-      style={({ pressed }) => [s.card, s.taskRow, pressed && { opacity: 0.85 }]}
-    >
-      <View style={[s.check, t.done && { backgroundColor: C.brand, borderColor: C.brand }]}>{t.done && <Text style={s.checkMark}>✓</Text>}</View>
-      <View style={{ flex: 1, gap: 4 }}>
+    <View style={[s.card, s.taskRow]}>
+      <Pressable
+        onPress={onToggle}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: t.done }}
+        accessibilityLabel={`完成「${wear.base}」`}
+        hitSlop={12}
+        style={[s.check, t.done && { backgroundColor: C.brand, borderColor: C.brand }]}
+      >
+        {t.done && <Text style={s.checkMark}>✓</Text>}
+      </Pressable>
+      <Pressable onPress={onEdit} onLongPress={onDelete} accessibilityRole="button" accessibilityHint="點一下修改，長按可刪除" style={({ pressed }) => [{ flex: 1, gap: 4 }, pressed && { opacity: 0.7 }]}>
         <Text style={[s.itemTitle, t.done && s.doneText]}>{wear.base}</Text>
         <Text style={s.small}>{meta.join("　")}</Text>
         {t.waitingNewDate && <Text style={s.small}>已延期，收到新通知再填日期</Text>}
@@ -158,8 +180,66 @@ function TaskRow({ t, today, onToggle, onDelete }: { t: Task; today: string; onT
           </Text>
         )}
         {tags.length > 0 && <Tags items={tags} />}
+      </Pressable>
+    </View>
+  );
+}
+
+/* ───────── 修改待辦 ───────── */
+
+function EditScreen({
+  task,
+  onSave,
+  onDelete,
+  onCancel,
+}: {
+  task: Task | undefined;
+  onSave: (p: { title: string; date: string; time: string; location: string }) => void;
+  onDelete: () => void;
+  onCancel: () => void;
+}) {
+  const [title, setTitle] = useState(task?.title ?? "");
+  const [date, setDate] = useState(task?.date ?? "");
+  const [time, setTime] = useState(task?.time ?? "");
+  const [location, setLocation] = useState(task?.location ?? "");
+  if (!task) return null;
+  return (
+    <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
+      <Text style={s.title}>修改待辦</Text>
+      <View style={s.card}>
+        <Text style={s.label}>名稱</Text>
+        <TextInput value={title} onChangeText={setTitle} style={[s.input, s.itemTitle]} accessibilityLabel="名稱" />
+        <Text style={s.label}>{task.type === "event" ? "日期" : "期限"}（例：2026-12-24，空白＝沒有日期）</Text>
+        <TextInput value={date} onChangeText={setDate} keyboardType="numbers-and-punctuation" placeholder="沒有日期" style={s.input} accessibilityLabel="日期" />
+        {task.type === "event" && (
+          <>
+            <Text style={s.label}>時間（例：16:30）</Text>
+            <TextInput value={time} onChangeText={setTime} keyboardType="numbers-and-punctuation" placeholder="--:--" style={s.input} accessibilityLabel="時間" />
+          </>
+        )}
+        <Text style={s.label}>地點</Text>
+        <TextInput value={location} onChangeText={setLocation} placeholder="沒有地點" style={s.input} accessibilityLabel="地點" />
+        <Text style={s.small}>日期或時間格式不對時，會保留原本的值。</Text>
       </View>
-    </Pressable>
+      <Pressable accessibilityRole="button" onPress={() => onSave({ title, date, time, location })} style={({ pressed }) => [s.primary, pressed && { opacity: 0.85 }]}>
+        <Text style={s.primaryText}>儲存</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" onPress={onCancel} style={s.btn}>
+        <Text style={s.btnText}>取消</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() =>
+          Alert.alert("刪除這件事？", task.title, [
+            { text: "取消", style: "cancel" },
+            { text: "刪除", style: "destructive", onPress: onDelete },
+          ])
+        }
+        style={[s.btn, { borderColor: C.warn }]}
+      >
+        <Text style={[s.btnText, { color: C.warn }]}>刪除</Text>
+      </Pressable>
+    </ScrollView>
   );
 }
 

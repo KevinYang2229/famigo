@@ -42,21 +42,52 @@ export function parseTasks(raw: string | null): Task[] {
   }
 }
 
+/** 日期：空白＝清除（null）；格式不對回傳 undefined（維持原值）。 */
+export function normDate(v: string): string | null | undefined {
+  const t = v.trim();
+  if (!t) return null;
+  return /^\d{4}-\d{2}-\d{2}$/.test(t) && !Number.isNaN(Date.parse(`${t}T00:00:00Z`)) ? t : undefined;
+}
+/** 時間：空白＝清除；「9:05」補成「09:05」；格式不對回傳 undefined。 */
+export function normTime(v: string): string | null | undefined {
+  const t = v.trim();
+  if (!t) return null;
+  const m = /^(\d{1,2}):(\d{2})$/.exec(t);
+  return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? `${m[1]!.padStart(2, "0")}:${m[2]}` : undefined;
+}
+
 /** 確認畫面裡修改日期／時間：空白＝清除；格式不對就維持原值。 */
 export function updateDraft(d: Draft, patch: { date?: string; time?: string; title?: string; include?: boolean }): Draft {
   const next = { ...d };
   if (patch.title !== undefined) next.title = patch.title;
   if (patch.include !== undefined) next.include = patch.include;
   if (patch.date !== undefined) {
-    const v = patch.date.trim();
-    if (!v) next.date = null;
-    else if (/^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`))) next.date = v;
+    const v = normDate(patch.date);
+    if (v !== undefined) next.date = v;
   }
   if (patch.time !== undefined) {
-    const v = patch.time.trim();
-    const m = /^(\d{1,2}):(\d{2})$/.exec(v);
-    if (!v) next.time = null;
-    else if (m && Number(m[1]) < 24 && Number(m[2]) < 60) next.time = `${m[1]!.padStart(2, "0")}:${m[2]}`;
+    const v = normTime(patch.time);
+    if (v !== undefined) next.time = v;
   }
   return next;
+}
+
+/** 修改已建立的待辦；空白標題保留原標題；填了日期就不再是「等待新日期」。 */
+export function editTask(tasks: Task[], id: string, patch: { title?: string; date?: string; time?: string; location?: string }): Task[] {
+  return tasks.map((t) => {
+    if (t.id !== id) return t;
+    const next = { ...t };
+    if (patch.title !== undefined && patch.title.trim()) next.title = patch.title.trim();
+    if (patch.date !== undefined) {
+      const v = normDate(patch.date);
+      if (v !== undefined) next.date = v;
+    }
+    if (patch.time !== undefined) {
+      const v = normTime(patch.time);
+      if (v !== undefined) next.time = v;
+    }
+    if (patch.location !== undefined) next.location = patch.location.trim() || null;
+    if (next.date) next.waitingNewDate = false;
+    return next;
+  });
 }
