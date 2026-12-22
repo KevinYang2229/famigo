@@ -227,9 +227,25 @@ const withLink: Template = [
   },
 ].map((t) => ({ category: "hh_bill_with_link", ...t }));
 
-/** 54 份家用通知合成樣本（固定內容、可重現）：原 30 份（含 3 則詐騙）＋新詐騙 13＋附連結正規通知 8＋D-6 郵局時段 3。 */
+// v9：只要求穿戴的事項屬於事件本身，不另列 checklist（家長實測回饋）；第 1 則同時驗證 D-12「今天」換算
+const wearInline: Template = [
+  {
+    text: "示範幼兒園通知：今天下午4:30請家長到校接小孩下課，並且穿上背心、戴上安全帽。",
+    items: [event("接小孩下課（穿背心、戴安全帽）", "今天下午4:30請家長到校接小孩下課，並且穿上背心、戴上安全帽", "2026-12-21", "16:30", { mustReview: true })],
+  },
+  {
+    text: "範例國小家長通知：2027年1月8日（五）上午8點於操場舉行運動會，學生請穿著運動服、戴帽子。",
+    items: [event("運動會（穿運動服、戴帽子）", "2027年1月8日（五）上午8點於操場舉行運動會，學生請穿著運動服、戴帽子", "2027-01-08", "08:00")],
+  },
+  {
+    text: "示範社區親子活動：2027年1月16日（六）下午2點在示範公園舉辦單車體驗，參加者請戴安全帽。",
+    items: [event("單車體驗（戴安全帽）", "2027年1月16日（六）下午2點在示範公園舉辦單車體驗，參加者請戴安全帽", "2027-01-16", "14:00")],
+  },
+].map((t) => ({ category: "hh_wear_inline", ...t }));
+
+/** 57 份家用通知合成樣本（固定內容、可重現）：原 30 份（含 3 則詐騙）＋新詐騙 13＋附連結正規通知 8＋D-6 郵局時段 3＋v9 穿戴不拆 3。 */
 export function generateHouseholdSamples(): EvalSample[] {
-  const all = [...water, ...electric, ...clinic, ...outage, ...tax, ...postal, ...postalHours, ...fee, ...autopay, ...postponed, ...suspicious, ...withLink];
+  const all = [...water, ...electric, ...clinic, ...outage, ...tax, ...postal, ...postalHours, ...fee, ...autopay, ...postponed, ...suspicious, ...withLink, ...wearInline];
   const n: Record<string, number> = {};
   return all.map((t) => {
     n[t.category] = (n[t.category] ?? 0) + 1;

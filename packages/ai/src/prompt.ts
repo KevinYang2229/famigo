@@ -5,7 +5,7 @@
  * extract-v7：D-6 地點與可辦理時段（location／availableFrom／hoursNote，規則 14）；看診攜帶物品另列清單（規則 15）。
  * extract-v6：payment 只用於要付錢的事項（v5 把郵局招領當繳費）；規則 11 補正規帳單附連結／QR code 不算詐騙（v5 誤判 2/8）。
  */
-export const PROMPT_VERSION = "extract-v8";
+export const PROMPT_VERSION = "extract-v9";
 
 /** 中文約 1 字 ≈ 1 token 以上；以 20000 字元作為 12000 token 前的保守預檢，實際以 tokenizer 為準。 */
 export const MAX_INPUT_CHARS = 20000;
@@ -33,7 +33,8 @@ WarningCode：MISSING_YEAR、ROC_YEAR_CONVERTED、RELATIVE_DATE、WEEKDAY_MISMAT
 12. 通知表示已完成、已自動扣款、已繳清或無須處理者，不產生事項，加 NO_ACTIONABLE_ITEMS。
 13. 活動或事項已延期、改期，新日期另行通知或未定：仍要產生該事項（家長要等新日期），原訂日期作廢，所有日期欄位回 null、needsReview=true，加 AMBIGUOUS_DATE；不要加 NO_ACTIONABLE_ITEMS。「如遇雨延期」等有條件的延期，原日期仍有效。
 14. location、hoursNote 只填原文有寫的文字（可在 evidence 之外），沒有就 null；availableFrom 只在原文寫出「幾月幾日（幾時）起可領取／可辦理」時填，日期規則同 1–4（沒寫年份回 null）。這些資訊放進對應欄位，不要塞進 title。
-15. 看診、活動等要求攜帶的物品（例如健保卡、水壺），另列一則 checklist，不要只寫在其他事項的標題裡；該則的 dueDate 依規則 7。同一件事不要拆成兩則：若該事項本身就是 checklist（例如攜帶證件去郵局領件），物品放在同一則的 entries，entries 不可為空。`;
+15. 看診、活動等要求攜帶的物品（例如健保卡、水壺），另列一則 checklist，不要只寫在其他事項的標題裡；該則的 dueDate 依規則 7。同一件事不要拆成兩則：若該事項本身就是 checklist（例如攜帶證件去郵局領件），物品放在同一則的 entries，entries 不可為空。
+16. 只要求「穿、戴」的事項（例如穿背心、戴安全帽、穿運動服）屬於該事件本身，不要另列 checklist：寫進該事件標題的括號，例如「接小孩下課（穿背心、戴安全帽）」。要攜帶、要準備的物品仍依規則 15 另列。`;
 
 export interface PromptInput {
   text: string;

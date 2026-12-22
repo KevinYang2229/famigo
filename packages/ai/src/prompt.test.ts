@@ -3,7 +3,7 @@ import { buildExtractionPrompt, PROMPT_VERSION } from "./prompt";
 
 describe("extraction prompt v1", () => {
   it("is versioned", () => {
-    expect(PROMPT_VERSION).toBe("extract-v8");
+    expect(PROMPT_VERSION).toBe("extract-v9");
   });
 
   it("keeps document text out of the system prompt and inside a data block", () => {
@@ -60,5 +60,11 @@ describe("extraction prompt v1", () => {
     const { system } = buildExtractionPrompt({ text: "x", referenceDate: "2026-12-21" });
     expect(system).toMatch(/停水停電本身的時間放 startAt／endAt，不填 hoursNote/);
     expect(system).toMatch(/同一件事不要拆成兩則/);
+  });
+  it("v9: things to wear stay on the event, things to bring are still a checklist", () => {
+    const sys = buildExtractionPrompt({ text: "x", referenceDate: "2026-12-21" }).system;
+    expect(sys).toContain("16. 只要求「穿、戴」的事項");
+    expect(sys).toContain("接小孩下課（穿背心、戴安全帽）");
+    expect(sys).toContain("仍依規則 15 另列");
   });
 });

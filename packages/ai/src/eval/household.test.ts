@@ -8,10 +8,10 @@ const samples = generateHouseholdSamples();
 const WD = "日一二三四五六";
 
 describe("household samples (D-5 家用通知)", () => {
-  it("has 54 samples across 12 categories with unique ids, 16 of them scams", () => {
-    expect(samples).toHaveLength(54);
-    expect(new Set(samples.map((s) => s.id)).size).toBe(54);
-    expect(new Set(samples.map((s) => s.category)).size).toBe(12);
+  it("has 57 samples across 13 categories with unique ids, 16 of them scams", () => {
+    expect(samples).toHaveLength(57);
+    expect(new Set(samples.map((s) => s.id)).size).toBe(57);
+    expect(new Set(samples.map((s) => s.category)).size).toBe(13);
     expect(samples.filter((s) => s.expected.suspicious)).toHaveLength(16);
   });
 
