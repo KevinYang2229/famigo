@@ -30,6 +30,8 @@ export default defineConfig({
   resolve: {
     alias: {
       "@famigo/contracts/poc-constants": r("../../packages/contracts/src/poc-constants.ts"),
+      "@famigo/contracts/poc-client": r("../../packages/contracts/src/poc-client.ts"),
+      "@famigo/contracts/display": r("../../packages/contracts/src/display.ts"),
       "@famigo/contracts": r("../../packages/contracts/src/index.ts"),
       // demo 只需要金額格式化與詐騙原因，直接指向該模組，避免把 guard 與 zod 打包進前端
       "@famigo/core/amounts": r("../../packages/core/src/amounts.ts"),

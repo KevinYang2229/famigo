@@ -12,6 +12,8 @@
     "types": ["vitest/globals", "@testing-library/jest-dom"],
     "paths": {
       "@famigo/contracts/poc-constants": ["../../packages/contracts/src/poc-constants.ts"],
+      "@famigo/contracts/poc-client": ["../../packages/contracts/src/poc-client.ts"],
+      "@famigo/contracts/display": ["../../packages/contracts/src/display.ts"],
       "@famigo/contracts": ["../../packages/contracts/src/index.ts"],
       "@famigo/core/amounts": ["../../packages/core/src/amounts.ts"],
       "@famigo/core/scam": ["../../packages/core/src/scam.ts"],

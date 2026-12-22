@@ -1,5 +1,6 @@
 import type { ExtractedItem, ExtractionResult } from "@famigo/contracts";
 import { waitingForNewDate } from "@famigo/core/postponed";
+export { splitWearItems } from "@famigo/contracts/display";
 
 export type ItemType = ExtractedItem["type"];
 type Warning = ExtractionResult["warnings"][number];
@@ -176,22 +177,6 @@ export function formatDate(iso: string, today?: string): string {
 export const TYPE_LABEL: Record<ItemType, string> = { payment: "繳費", event: "行程", checklist: "準備" };
 
 /** D-6：「12/22（二）12:00 起」；只有日期時不寫時間。 */
-/**
- * 事件標題結尾括號裡的穿戴事項（prompt 規則 16：「接小孩下課（穿背心、戴安全帽）」）拆成標籤顯示。
- * 只影響畫面，不改契約；沒有括號就回傳原標題、空清單。
- */
-export function splitWearItems(title: string): { base: string; items: string[] } {
-  const m = /^(.+?)\s*[（(]([^（）()]+)[）)]\s*$/.exec(title);
-  if (!m) return { base: title, items: [] };
-  // 去掉「參加者／學生請」這類開頭，只留「穿…／戴…」
-  const items = m[2]!
-    .split(/[、，,／/]|和|及/)
-    .map((x) => x.trim().replace(/^(?:參加者|參加人員|學生|家長|小孩|孩子|幼兒|全體)?(?:請|需|須|要)?(?:自行)?/, ""))
-    .filter(Boolean);
-  // 每一項都要是「穿…／戴…」才算，避免「家長會（第二次）」被當成穿戴事項
-  return items.length && items.every((x) => /^[穿戴]/.test(x)) ? { base: m[1]!, items } : { base: title, items: [] };
-}
-
 /** 地點 → Google 地圖搜尋連結（一般網址，不需金鑰；iPhone 有裝 App 會直接開 App）。 */
 export function mapUrl(location: string): string {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location.trim())}`;
