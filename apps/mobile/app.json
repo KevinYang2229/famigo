@@ -40,7 +40,15 @@
           ]
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "讓你從相簿選一張通知照片來整理。",
+          "cameraPermission": "讓你拍下紙本通知來整理。",
+          "microphonePermission": false
+        }
+      ]
     ]
   }
 }

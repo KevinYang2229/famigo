@@ -1,0 +1,61 @@
+diff --git a/ios/ExpoShareIntentModule.swift b/ios/ExpoShareIntentModule.swift
+index e52b6d089f8625d399c371daf14a9fe010d5fede..08b5e6f29ff19da09d515658f9429ce73d4c958f 100644
+--- a/ios/ExpoShareIntentModule.swift
++++ b/ios/ExpoShareIntentModule.swift
+@@ -204,12 +204,12 @@ public class ExpoShareIntentModule: Module {
+     }
+ 
+     private func decodeMedia(data: Data) -> [SharedMediaFile] {
+-        let encodedData = try? JSONDecoder().decode([SharedMediaFile].self, from: data)
+-        return encodedData!
++        // Famigo patch：解碼失敗（例如把照片資料當網址讀）回傳空陣列，不要讓 App 閃退
++        return (try? JSONDecoder().decode([SharedMediaFile].self, from: data)) ?? []
+     }
+     private func decodeWebUrl(data: Data) -> [WebUrl] {
+-        let encodedData = try? JSONDecoder().decode([WebUrl].self, from: data)
+-        return encodedData!
++        // Famigo patch：解碼失敗（例如把照片資料當網址讀）回傳空陣列，不要讓 App 閃退
++        return (try? JSONDecoder().decode([WebUrl].self, from: data)) ?? []
+     }
+ 
+     private func toJson(data: [SharedMediaFile]?) -> String? {
+diff --git a/plugin/build/ios/ShareExtensionViewController.swift b/plugin/build/ios/ShareExtensionViewController.swift
+index f1f4b726dfe3a7bd9e341e74c6d09b22becddf2f..9974693d8385ab1fb2ee65430ca8c452f0b3ccc1 100644
+--- a/plugin/build/ios/ShareExtensionViewController.swift
++++ b/plugin/build/ios/ShareExtensionViewController.swift
+@@ -489,25 +489,19 @@ class ShareViewController: UIViewController {
+     }
+   }
+ 
++  // Famigo patch（docs/poc/B-share-poc-plan.md）：不從分享入口直接跳回 App。
++  // 在 LINE 實測時，跳回 App 會讓 LINE 的分享視窗留在畫面上擋住點擊（返回、滑動都沒反應）。
++  // 改成存好內容後在原地顯示確認訊息，按「好」才結束分享；家長再打開 Famigo，App 會自動讀取。
+   private func redirectToHostApp(type: RedirectType) {
+-    let nonce = UUID().uuidString
+-    let url = URL(string: "\(shareProtocol)://dataUrl=\(sharedKey)?nonce=\(nonce)#\(type)")!
+-    var responder = self as UIResponder?
+-
+-    while responder != nil {
+-      if let application = responder as? UIApplication {
+-        if application.canOpenURL(url) {
+-          application.open(url)
+-        } else {
+-          NSLog("redirectToHostApp canOpenURL KO: \(shareProtocol)")
+-          self.dismissWithError(
+-            message: "Application not found, invalid url scheme \(shareProtocol)")
+-          return
+-        }
++    DispatchQueue.main.async {
++      let alert = UIAlertController(
++        title: "已傳送到 Famigo", message: "打開 Famigo 就能整理這則通知。", preferredStyle: .alert)
++      let action = UIAlertAction(title: "好", style: .default) { _ in
++        self.extensionContext?.completeRequest(returningItems: [], completionHandler: nil)
+       }
+-      responder = responder!.next
++      alert.addAction(action)
++      self.present(alert, animated: true, completion: nil)
+     }
+-    extensionContext!.completeRequest(returningItems: [], completionHandler: nil)
+   }
+ 
+   enum RedirectType {

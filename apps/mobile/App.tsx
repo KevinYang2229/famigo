@@ -1,49 +1,192 @@
 /**
- * 計畫 B 第 2 步（docs/poc/B-share-poc-plan.md）：分享進來 → 預覽 → 家長確認後才上傳 → 顯示整理結果。
- * 沿用網頁版 PoC 服務（邀請碼、同意版本、每日上限）。原文與照片不保存；紀錄只印類型，不含內容。
+ * Famigo 自用版（D-14，docs/poc/B-share-poc-plan.md）：
+ * 待辦清單 → 整理新通知（分享進來／拍照／選照片／貼文字）→ 家長確認 → 存成待辦（只存在這支手機）。
+ * 沿用網頁版 PoC 服務（邀請碼、同意版本、每日上限）；原文與照片不保存。
  */
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Image, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import * as SecureStore from "expo-secure-store";
-import { useShareIntent } from "expo-share-intent";
-import { classifyShare, shareTypeLog, toPocInput } from "@famigo/contracts/src/share-payload";
+import * as ImagePicker from "expo-image-picker";
+import { classifyShare, toPocInput, type ShareClass } from "@famigo/contracts/src/share-payload";
 import { CONSENT_POINTS, extractMyNotice, taipeiToday, type PocResult } from "@famigo/contracts/src/poc-client";
 import { POC_CONSENT_VERSION } from "@famigo/contracts/src/poc-constants";
+import { splitWearItems } from "@famigo/contracts/src/display";
+import { draftsFrom, formatDate, groupTasks, mapUrl, TYPE_LABEL, type Draft, type Task } from "@famigo/core/src/review";
 import { preparePhoto } from "./src/photo";
-import { summarize } from "./src/summary";
+import { usePendingShare } from "./src/usePendingShare";
+import { addFromDrafts, removeTask, toggleTask, updateDraft } from "./src/taskStore";
+import { loadTasks, saveTasks } from "./src/storage";
 
 const ENDPOINT = "https://famigo-demo.vercel.app/api/poc/extract";
 const K_INVITE = "famigo.invite";
 const K_CONSENT = "famigo.consent";
 const C = { brand: "#176B60", bg: "#F7F8F5", ink: "#172B29", soft: "#4A5C59", line: "#D9DED8", warn: "#B45309", warnBg: "#FEF3E2" };
 
-type Phase = { k: "idle" } | { k: "busy" } | { k: "done"; data: PocResult } | { k: "error"; message: string };
+type Source = Exclude<ShareClass, { kind: "unsupported" }>;
+type Screen = { k: "list" } | { k: "new" } | { k: "review"; data: PocResult; drafts: Draft[] };
 
 export default function App() {
   return (
     <SafeAreaProvider>
-      <Home />
+      <Main />
     </SafeAreaProvider>
   );
 }
 
-function Home() {
-  const { hasShareIntent, shareIntent, resetShareIntent, error } = useShareIntent({ resetOnBackground: false });
-  const share = hasShareIntent ? classifyShare(shareIntent) : null;
-  const types = hasShareIntent ? shareTypeLog(shareIntent) : null;
+function Main() {
+  const { share, clear: clearShare } = usePendingShare();
+  const [tasks, setTasks] = useState<Task[]>(() => loadTasks());
+  const [screen, setScreen] = useState<Screen>({ k: "list" });
+  const [source, setSource] = useState<Source | null>(null);
 
+  // 分享進來的內容 → 直接到「整理新通知」
+  useEffect(() => {
+    if (!share) return;
+    const c = classifyShare(share);
+    if (c.kind === "unsupported") {
+      Alert.alert(c.reason === "empty" ? "分享的內容是空的" : "目前只能分享文字或照片");
+      clearShare();
+      return;
+    }
+    setSource(c);
+    setScreen({ k: "new" });
+  }, [share]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const commit = (next: Task[]) => {
+    setTasks(next);
+    void saveTasks(next);
+  };
+  const done = () => {
+    clearShare();
+    setSource(null);
+    setScreen({ k: "list" });
+  };
+
+  return (
+    <SafeAreaView style={s.page}>
+      <StatusBar style="dark" />
+      {screen.k === "list" && <TaskScreen tasks={tasks} onNew={() => setScreen({ k: "new" })} onChange={commit} />}
+      {screen.k === "new" && (
+        <NewScreen source={source} setSource={setSource} onCancel={done} onResult={(data) => setScreen({ k: "review", data, drafts: draftsFrom(data.result) })} />
+      )}
+      {screen.k === "review" && (
+        <ReviewScreen
+          data={screen.data}
+          drafts={screen.drafts}
+          setDrafts={(drafts) => setScreen({ ...screen, drafts })}
+          onCancel={done}
+          onCreate={() => {
+            commit(addFromDrafts(tasks, screen.drafts));
+            done();
+          }}
+        />
+      )}
+    </SafeAreaView>
+  );
+}
+
+/* ───────── 待辦清單 ───────── */
+
+function TaskScreen({ tasks, onNew, onChange }: { tasks: Task[]; onNew: () => void; onChange: (t: Task[]) => void }) {
+  const today = taipeiToday();
+  const g = groupTasks(tasks, today);
+  const groups: [string, Task[]][] = [
+    ["已經過期", g.overdue],
+    ["這 7 天內", g.soon],
+    ["之後", g.later],
+    ["等待新日期", g.waiting],
+    ["沒有日期", g.undated],
+  ];
+  const confirmDelete = (t: Task) =>
+    Alert.alert("刪除這件事？", t.title, [
+      { text: "取消", style: "cancel" },
+      { text: "刪除", style: "destructive", onPress: () => onChange(removeTask(tasks, t.id)) },
+    ]);
+
+  return (
+    <ScrollView contentContainerStyle={s.body}>
+      <View style={s.header}>
+        <Text style={s.brand}>Famigo</Text>
+        <Text style={s.small}>今天 {formatDate(today, today)}</Text>
+      </View>
+      <Pressable accessibilityRole="button" onPress={onNew} style={({ pressed }) => [s.primary, pressed && { opacity: 0.85 }]}>
+        <Text style={s.primaryText}>整理新通知</Text>
+      </Pressable>
+      {tasks.length === 0 && <Text style={s.p}>還沒有待辦。按「整理新通知」，或在 LINE、照片裡把通知分享給 Famigo。</Text>}
+      {groups
+        .filter(([, list]) => list.length > 0)
+        .map(([name, list]) => (
+          <View key={name} style={{ gap: 8 }}>
+            <Text style={[s.groupTitle, name === "已經過期" && { color: C.warn }]}>{name}</Text>
+            {list.map((t) => (
+              <TaskRow key={t.id} t={t} today={today} onToggle={() => onChange(toggleTask(tasks, t.id))} onDelete={() => confirmDelete(t)} />
+            ))}
+          </View>
+        ))}
+      <Text style={s.small}>待辦只存在這支手機，刪除 App 就會一起刪除。長按一件事可以刪除。</Text>
+    </ScrollView>
+  );
+}
+
+function TaskRow({ t, today, onToggle, onDelete }: { t: Task; today: string; onToggle: () => void; onDelete: () => void }) {
+  const wear = t.type === "event" ? splitWearItems(t.title) : { base: t.title, items: [] };
+  const meta = [
+    TYPE_LABEL[t.type],
+    t.date && `${formatDate(t.date, today)}${t.time ? ` ${t.time}` : ""}`,
+    t.amountMinor != null && `NT$${(t.amountMinor / 100).toLocaleString("en-US")}`,
+  ].filter(Boolean);
+  const tags = [...t.entries, ...wear.items];
+  return (
+    <Pressable
+      onPress={onToggle}
+      onLongPress={onDelete}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: t.done }}
+      accessibilityHint="點一下標示完成，長按可刪除"
+      style={({ pressed }) => [s.card, s.taskRow, pressed && { opacity: 0.85 }]}
+    >
+      <View style={[s.check, t.done && { backgroundColor: C.brand, borderColor: C.brand }]}>{t.done && <Text style={s.checkMark}>✓</Text>}</View>
+      <View style={{ flex: 1, gap: 4 }}>
+        <Text style={[s.itemTitle, t.done && s.doneText]}>{wear.base}</Text>
+        <Text style={s.small}>{meta.join("　")}</Text>
+        {t.waitingNewDate && <Text style={s.small}>已延期，收到新通知再填日期</Text>}
+        {t.location && (
+          <Text style={s.link} onPress={() => void Linking.openURL(mapUrl(t.location!))} accessibilityRole="link">
+            {t.location}（地圖）
+          </Text>
+        )}
+        {tags.length > 0 && <Tags items={tags} />}
+      </View>
+    </Pressable>
+  );
+}
+
+/* ───────── 整理新通知 ───────── */
+
+function NewScreen({
+  source,
+  setSource,
+  onCancel,
+  onResult,
+}: {
+  source: Source | null;
+  setSource: (s: Source | null) => void;
+  onCancel: () => void;
+  onResult: (d: PocResult) => void;
+}) {
+  const [text, setText] = useState("");
   const [invite, setInvite] = useState("");
   const [savedInvite, setSavedInvite] = useState<string | null>(null);
   const [consented, setConsented] = useState(false);
   const [consentSaved, setConsentSaved] = useState(false);
-  const [phase, setPhase] = useState<Phase>({ k: "idle" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
     void (async () => {
-      const inv = await SecureStore.getItemAsync(K_INVITE);
-      if (inv) setSavedInvite(inv);
+      setSavedInvite(await SecureStore.getItemAsync(K_INVITE));
       if ((await SecureStore.getItemAsync(K_CONSENT)) === POC_CONSENT_VERSION) {
         setConsentSaved(true);
         setConsented(true);
@@ -51,136 +194,156 @@ function Home() {
     })();
   }, []);
 
-  useEffect(() => {
-    // 驗收第 10 項：只記類型（不含內容）
-    if (types) console.log("[famigo-share]", JSON.stringify(types));
-    setPhase({ k: "idle" });
-  }, [hasShareIntent, shareIntent]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pick = async (camera: boolean) => {
+    const perm = camera ? await ImagePicker.requestCameraPermissionsAsync() : { granted: true };
+    if (!perm.granted) {
+      setErr("沒有相機權限。請到 iPhone 設定 → Famigo 打開相機。");
+      return;
+    }
+    const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: 1 };
+    const r = camera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
+    if (!r.canceled && r.assets[0]) {
+      setErr(null);
+      setSource({ kind: "image", path: r.assets[0].uri, mimeType: r.assets[0].mimeType ?? "image/jpeg", mustConvert: true, mustShrink: true });
+    }
+  };
 
+  const typed = text.trim() ? classifyShare({ text }) : null;
+  const input: Source | null = source ?? (typed && typed.kind === "text" ? typed : null);
   const code = (savedInvite ?? invite).trim();
-  const canSend = share && share.kind !== "unsupported" && code.length >= 6 && consented && phase.k !== "busy";
+  const canSend = !!input && code.length >= 6 && consented && !busy;
 
   async function send() {
-    if (!share || share.kind === "unsupported") return;
-    setPhase({ k: "busy" });
-    let input;
+    if (!input) return;
+    setBusy(true);
+    setErr(null);
     try {
-      input = share.kind === "image" ? toPocInput(share, await preparePhoto(share.path)) : toPocInput(share);
-    } catch {
-      setPhase({ k: "error", message: "這張照片太大或無法讀取，請換一張再試。" });
-      return;
-    }
-    const r = await extractMyNotice({ invite: code, input, referenceDate: taipeiToday() }, fetch, ENDPOINT);
-    if (!r.ok) {
-      if (r.invalidInvite) {
-        await SecureStore.deleteItemAsync(K_INVITE);
-        setSavedInvite(null);
+      let body;
+      try {
+        body = input.kind === "image" ? toPocInput(input, await preparePhoto(input.path)) : toPocInput(input);
+      } catch {
+        setErr("這張照片太大或無法讀取，請換一張再試。");
+        return;
       }
-      setPhase({ k: "error", message: r.message });
-      return;
+      const r = await extractMyNotice({ invite: code, input: body, referenceDate: taipeiToday() }, fetch, ENDPOINT);
+      if (!r.ok) {
+        if (r.invalidInvite) {
+          await SecureStore.deleteItemAsync(K_INVITE);
+          setSavedInvite(null);
+        }
+        setErr(r.message);
+        return;
+      }
+      if (!savedInvite) await SecureStore.setItemAsync(K_INVITE, code);
+      if (!consentSaved) await SecureStore.setItemAsync(K_CONSENT, POC_CONSENT_VERSION);
+      onResult(r.data);
+    } finally {
+      setBusy(false);
     }
-    if (!savedInvite) {
-      await SecureStore.setItemAsync(K_INVITE, code);
-      setSavedInvite(code);
-    }
-    if (!consentSaved) {
-      await SecureStore.setItemAsync(K_CONSENT, POC_CONSENT_VERSION);
-      setConsentSaved(true);
-    }
-    setPhase({ k: "done", data: r.data });
-  }
-
-  function clear() {
-    resetShareIntent();
-    setPhase({ k: "idle" });
   }
 
   return (
-    <SafeAreaView style={s.page}>
-      <StatusBar style="dark" />
-      <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
-        <Text style={s.brand}>Famigo</Text>
-        <Text style={s.title}>分享測試版</Text>
+    <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
+      <Text style={s.title}>整理新通知</Text>
 
-        {!share && !error && (
-          <Text style={s.p}>在 LINE 或「照片」裡選一則通知，按「分享」，再選 Famigo。內容會先顯示在這裡，你按「整理這則通知」才會送出。</Text>
-        )}
-        {error ? <Text style={[s.p, { color: C.warn }]}>沒辦法讀取分享的內容：{String(error)}</Text> : null}
-
-        {share?.kind === "text" && (
-          <View style={s.card}>
-            <Text style={s.label}>收到文字{share.truncated ? "（太長，只保留前 20000 字）" : ""}</Text>
-            <Text style={s.text} numberOfLines={phase.k === "done" ? 4 : undefined}>
-              {share.text}
-            </Text>
-          </View>
-        )}
-        {share?.kind === "image" && (
-          <View style={s.card}>
-            <Text style={s.label}>收到一張照片</Text>
-            <Image source={{ uri: share.path }} style={[s.photo, phase.k === "done" && { height: 160 }]} resizeMode="contain" accessibilityLabel="分享進來的照片" />
-          </View>
-        )}
-        {share?.kind === "unsupported" && (
-          <Text style={[s.p, { color: C.warn }]}>{share.reason === "empty" ? "分享的內容是空的。" : "目前只能分享文字或照片。"}</Text>
-        )}
-        {types && <Text style={s.small}>收到的類型：{[types.hasText && "文字", types.hasUrl && "網址", ...types.mimeTypes].filter(Boolean).join("、") || "無"}</Text>}
-
-        {share && share.kind !== "unsupported" && phase.k !== "done" && (
-          <>
-            {!savedInvite && (
-              <View style={s.card}>
-                <Text style={s.label}>邀請碼</Text>
-                <TextInput value={invite} onChangeText={setInvite} autoCapitalize="none" autoCorrect={false} placeholder="輸入收到的邀請碼" style={s.input} accessibilityLabel="邀請碼" />
-              </View>
-            )}
-            {!consentSaved && (
-              <View style={s.card}>
-                <Text style={s.label}>送出前請先了解</Text>
-                {CONSENT_POINTS.map((p) => (
-                  <Text key={p} style={s.text}>
-                    • {p}
-                  </Text>
-                ))}
-                <View style={s.row}>
-                  <Switch value={consented} onValueChange={setConsented} trackColor={{ true: C.brand }} accessibilityLabel="我已了解並同意" />
-                  <Text style={s.text}>我已了解並同意</Text>
-                </View>
-              </View>
-            )}
-            <Pressable accessibilityRole="button" disabled={!canSend} onPress={send} style={({ pressed }) => [s.primary, !canSend && { opacity: 0.4 }, pressed && { opacity: 0.85 }]}>
-              <Text style={s.primaryText}>整理這則通知</Text>
-            </Pressable>
-          </>
-        )}
-
-        {phase.k === "busy" && (
-          <View style={s.row}>
-            <ActivityIndicator color={C.brand} />
-            <Text style={s.p}>整理中，大約 5～10 秒…</Text>
-          </View>
-        )}
-        {phase.k === "error" && (
-          <Text style={[s.p, { color: C.warn }]} accessibilityRole="alert">
-            {phase.message}
+      {input?.kind === "image" ? (
+        <View style={s.card}>
+          <Text style={s.label}>這張照片</Text>
+          <Image source={{ uri: input.path }} style={s.photo} resizeMode="contain" accessibilityLabel="要整理的照片" />
+          <Text style={s.link} onPress={() => setSource(null)}>
+            換一則
           </Text>
-        )}
-        {phase.k === "done" && <Result data={phase.data} />}
+        </View>
+      ) : source?.kind === "text" ? (
+        <View style={s.card}>
+          <Text style={s.label}>分享進來的文字</Text>
+          <Text style={s.text}>{source.text}</Text>
+          <Text style={s.link} onPress={() => setSource(null)}>
+            換一則
+          </Text>
+        </View>
+      ) : (
+        <>
+          <View style={s.row}>
+            <Pressable accessibilityRole="button" onPress={() => void pick(true)} style={[s.btn, { flex: 1 }]}>
+              <Text style={s.btnText}>拍照</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => void pick(false)} style={[s.btn, { flex: 1 }]}>
+              <Text style={s.btnText}>從相簿選</Text>
+            </Pressable>
+          </View>
+          <View style={s.card}>
+            <Text style={s.label}>或貼上通知文字</Text>
+            <TextInput value={text} onChangeText={setText} multiline placeholder="把 LINE 或簡訊裡的通知貼在這裡" style={[s.input, { minHeight: 120, textAlignVertical: "top", paddingTop: 12 }]} accessibilityLabel="通知內容" />
+          </View>
+        </>
+      )}
 
-        {share && (
-          <Pressable accessibilityRole="button" onPress={clear} style={({ pressed }) => [s.btn, pressed && { opacity: 0.8 }]}>
-            <Text style={s.btnText}>{phase.k === "done" ? "完成" : "取消"}</Text>
-          </Pressable>
-        )}
-      </ScrollView>
-    </SafeAreaView>
+      {!savedInvite && (
+        <View style={s.card}>
+          <Text style={s.label}>邀請碼</Text>
+          <TextInput value={invite} onChangeText={setInvite} autoCapitalize="none" autoCorrect={false} placeholder="輸入收到的邀請碼" style={s.input} accessibilityLabel="邀請碼" />
+        </View>
+      )}
+      {!consentSaved && (
+        <View style={s.card}>
+          <Text style={s.label}>送出前請先了解</Text>
+          {CONSENT_POINTS.map((p) => (
+            <Text key={p} style={s.text}>
+              • {p}
+            </Text>
+          ))}
+          <View style={s.row}>
+            <Switch value={consented} onValueChange={setConsented} trackColor={{ true: C.brand }} accessibilityLabel="我已了解並同意" />
+            <Text style={s.text}>我已了解並同意</Text>
+          </View>
+        </View>
+      )}
+
+      {err && (
+        <Text style={[s.p, { color: C.warn }]} accessibilityRole="alert">
+          {err}
+        </Text>
+      )}
+      {busy ? (
+        <View style={s.row}>
+          <ActivityIndicator color={C.brand} />
+          <Text style={s.p}>整理中，大約 5～10 秒…</Text>
+        </View>
+      ) : (
+        <Pressable accessibilityRole="button" disabled={!canSend} onPress={send} style={({ pressed }) => [s.primary, !canSend && { opacity: 0.4 }, pressed && { opacity: 0.85 }]}>
+          <Text style={s.primaryText}>整理這則通知</Text>
+        </Pressable>
+      )}
+      <Pressable accessibilityRole="button" onPress={onCancel} style={s.btn}>
+        <Text style={s.btnText}>取消</Text>
+      </Pressable>
+    </ScrollView>
   );
 }
 
-function Result({ data }: { data: PocResult }) {
-  const { scam, items } = summarize(data.result);
+/* ───────── 確認候選事項 ───────── */
+
+function ReviewScreen({
+  data,
+  drafts,
+  setDrafts,
+  onCancel,
+  onCreate,
+}: {
+  data: PocResult;
+  drafts: Draft[];
+  setDrafts: (d: Draft[]) => void;
+  onCancel: () => void;
+  onCreate: () => void;
+}) {
+  const scam = data.result.warnings.some((w) => w.code === "SUSPICIOUS_MESSAGE");
+  const n = drafts.filter((d) => d.include).length;
+  const edit = (i: number, patch: Parameters<typeof updateDraft>[1]) => setDrafts(drafts.map((d, j) => (j === i ? updateDraft(d, patch) : d)));
+
   return (
-    <View style={{ gap: 12 }}>
+    <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
+      <Text style={s.title}>確認要建立的事</Text>
       {scam && (
         <View style={[s.card, { backgroundColor: C.warnBg, borderColor: C.warn }]} accessibilityRole="alert">
           <Text style={[s.label, { color: C.warn }]}>這則訊息疑似詐騙</Text>
@@ -188,53 +351,102 @@ function Result({ data }: { data: PocResult }) {
         </View>
       )}
       {data.quality === "low" && <Text style={[s.p, { color: C.warn }]}>照片有些地方看不清楚，請對照原文確認。</Text>}
-      {!scam && items.length === 0 && <Text style={s.p}>這則通知沒有需要處理的事。</Text>}
-      {items.map((it, i) => (
-        <View key={i} style={s.card}>
-          <Text style={s.label}>
-            {it.typeLabel}
-            {it.review ? "・請確認" : ""}
-          </Text>
-          <Text style={s.itemTitle}>{it.title}</Text>
-          {it.lines.map((l) => (
-            <Text key={l} style={s.text}>
-              {l}
-            </Text>
-          ))}
-          {it.tags.length > 0 && (
-            <View style={s.tags}>
-              {it.tags.map((t) => (
-                <Text key={t} style={s.tag}>
-                  {t}
-                </Text>
-              ))}
-            </View>
-          )}
-        </View>
+      {!scam && drafts.length === 0 && <Text style={s.p}>這則通知沒有需要處理的事。</Text>}
+
+      {drafts.map((d, i) => (
+        <DraftCard key={d.key} d={d} onEdit={(p) => edit(i, p)} />
       ))}
+
       <Text style={s.small}>這次花費約 NT${data.usage.costNtd.toFixed(2)}。結果可能有誤，請對照原文確認。</Text>
+      {drafts.length > 0 && (
+        <Pressable accessibilityRole="button" disabled={n === 0} onPress={onCreate} style={({ pressed }) => [s.primary, n === 0 && { opacity: 0.4 }, pressed && { opacity: 0.85 }]}>
+          <Text style={s.primaryText}>建立 {n} 件事</Text>
+        </Pressable>
+      )}
+      <Pressable accessibilityRole="button" onPress={onCancel} style={s.btn}>
+        <Text style={s.btnText}>{drafts.length ? "不要建立" : "完成"}</Text>
+      </Pressable>
+    </ScrollView>
+  );
+}
+
+function DraftCard({ d, onEdit }: { d: Draft; onEdit: (p: Parameters<typeof updateDraft>[1]) => void }) {
+  // 日期、時間先存在畫面上，離開欄位時才驗證寫回（打字途中格式不完整很正常）
+  const [date, setDate] = useState(d.date ?? "");
+  const [time, setTime] = useState(d.time ?? "");
+  const wear = d.type === "event" ? splitWearItems(d.title).items : [];
+  const tags = [...d.entries, ...wear];
+  return (
+    <View style={[s.card, !d.include && { opacity: 0.55 }]}>
+      <View style={[s.row, { justifyContent: "space-between" }]}>
+        <Text style={s.label}>{TYPE_LABEL[d.type]}</Text>
+        <Switch value={d.include} onValueChange={(v) => onEdit({ include: v })} trackColor={{ true: C.brand }} accessibilityLabel={`建立「${d.title}」`} />
+      </View>
+      <TextInput value={d.title} onChangeText={(v) => onEdit({ title: v })} style={[s.input, s.itemTitle]} accessibilityLabel="事項名稱" />
+      <View style={s.row}>
+        <View style={{ flex: 1 }}>
+          <Text style={s.small}>{d.type === "event" ? "日期" : "期限"}（例：2026-12-24）</Text>
+          <TextInput value={date} onChangeText={setDate} onEndEditing={() => onEdit({ date })} placeholder="原文沒寫" keyboardType="numbers-and-punctuation" style={s.input} accessibilityLabel="日期" />
+        </View>
+        {d.type === "event" && (
+          <View style={{ width: 110 }}>
+            <Text style={s.small}>時間</Text>
+            <TextInput value={time} onChangeText={setTime} onEndEditing={() => onEdit({ time })} placeholder="--:--" keyboardType="numbers-and-punctuation" style={s.input} accessibilityLabel="時間" />
+          </View>
+        )}
+      </View>
+      {d.amountMinor != null && <Text style={s.text}>金額 NT${(d.amountMinor / 100).toLocaleString("en-US")}</Text>}
+      {d.location && <Text style={s.text}>地點：{d.location}</Text>}
+      {tags.length > 0 && <Tags items={tags} />}
+      {d.hints.map((h) => (
+        <Text key={h.text} style={[s.small, h.tone === "review" && { color: C.warn }]}>
+          {h.tone === "review" ? "請確認：" : ""}
+          {h.text}
+        </Text>
+      ))}
+      <Text style={s.evidence}>原文：{d.evidence}</Text>
+    </View>
+  );
+}
+
+function Tags({ items }: { items: string[] }) {
+  return (
+    <View style={s.tags}>
+      {items.map((t) => (
+        <Text key={t} style={s.tag}>
+          {t}
+        </Text>
+      ))}
     </View>
   );
 }
 
 const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: C.bg },
-  body: { padding: 24, gap: 16 },
-  brand: { color: C.brand, fontSize: 22, fontWeight: "700" },
-  title: { color: C.ink, fontSize: 28, fontWeight: "700" },
+  body: { padding: 20, gap: 16, paddingBottom: 48 },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" },
+  brand: { color: C.brand, fontSize: 26, fontWeight: "700" },
+  title: { color: C.ink, fontSize: 26, fontWeight: "700" },
+  groupTitle: { color: C.ink, fontSize: 18, fontWeight: "700", marginTop: 4 },
   p: { color: C.soft, fontSize: 17, lineHeight: 26, flexShrink: 1 },
-  small: { color: C.soft, fontSize: 14 },
+  small: { color: C.soft, fontSize: 14, lineHeight: 20 },
   card: { backgroundColor: "#fff", borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 16, gap: 8 },
+  taskRow: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
+  check: { width: 28, height: 28, borderRadius: 8, borderWidth: 2, borderColor: C.line, alignItems: "center", justifyContent: "center", marginTop: 2 },
+  checkMark: { color: "#fff", fontSize: 16, fontWeight: "700" },
+  doneText: { color: C.soft, textDecorationLine: "line-through" },
   label: { color: C.soft, fontSize: 15, fontWeight: "600" },
   text: { color: C.ink, fontSize: 17, lineHeight: 26, flexShrink: 1 },
-  itemTitle: { color: C.ink, fontSize: 19, fontWeight: "700" },
-  photo: { width: "100%", height: 360, borderRadius: 8, backgroundColor: C.bg },
-  input: { minHeight: 48, borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingHorizontal: 12, fontSize: 17, color: C.ink },
+  evidence: { color: C.soft, fontSize: 14, lineHeight: 20, backgroundColor: C.bg, borderRadius: 8, padding: 8 },
+  itemTitle: { color: C.ink, fontSize: 18, fontWeight: "700" },
+  link: { color: C.brand, fontSize: 16, textDecorationLine: "underline", paddingVertical: 4 },
+  photo: { width: "100%", height: 320, borderRadius: 8, backgroundColor: C.bg },
+  input: { minHeight: 48, borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingHorizontal: 12, fontSize: 17, color: C.ink, backgroundColor: "#fff" },
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
   tags: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  tag: { backgroundColor: C.bg, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 4, fontSize: 16, color: C.ink, overflow: "hidden" },
+  tag: { backgroundColor: C.bg, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 4, fontSize: 15, color: C.ink, overflow: "hidden" },
   primary: { minHeight: 52, borderRadius: 26, backgroundColor: C.brand, alignItems: "center", justifyContent: "center" },
   primaryText: { color: "#fff", fontSize: 18, fontWeight: "700" },
-  btn: { minHeight: 48, borderRadius: 24, borderWidth: 1, borderColor: C.brand, alignItems: "center", justifyContent: "center" },
+  btn: { minHeight: 48, borderRadius: 24, borderWidth: 1, borderColor: C.brand, alignItems: "center", justifyContent: "center", backgroundColor: "#fff" },
   btnText: { color: C.brand, fontSize: 17, fontWeight: "600" },
 });
