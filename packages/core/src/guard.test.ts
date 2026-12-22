@@ -448,3 +448,55 @@ describe("guardExtraction D-6 地點與可辦理時段", () => {
     expect(item.location ?? null).toBeNull();
   });
 });
+
+describe("guardExtraction D-12 今天／明天依收到日期換算", () => {
+  const SRC12 = "今天下午4:30要接小孩下課，並且穿上背心和戴上安全帽。";
+  const opts = { referenceDate: "2026-12-22" };
+  const ev = (over: Record<string, unknown> = {}) => ({
+    type: "event", title: "接小孩下課", startAt: null, endAt: null, allDayDate: null,
+    evidence: "今天下午4:30要接小孩下課", needsReview: true, missingFields: ["startAt"], ...over,
+  });
+
+  it("fills today's date and the time from the source for an event", () => {
+    const r = guardExtraction(wrap(ev()), SRC12, opts);
+    if (!r.ok) throw new Error("expected ok");
+    const item = r.result.items[0] as any;
+    expect(item.startAt).toBe("2026-12-22T16:30:00+08:00");
+    expect(item.allDayDate).toBeNull();
+    expect(item.missingFields).not.toContain("startAt");
+    expect(item.needsReview).toBe(true);
+    const w = r.result.warnings.find((x) => x.code === "RELATIVE_DATE")!;
+    expect(w.message).toMatch(/今天.*2026-12-22/);
+  });
+
+  it("uses an all-day date when the source has no time", () => {
+    const r = guardExtraction(wrap(ev({ evidence: "今天要接小孩下課" })), "今天要接小孩下課。", opts);
+    if (!r.ok) throw new Error("expected ok");
+    expect((r.result.items[0] as any).allDayDate).toBe("2026-12-22");
+  });
+
+  it("fills a checklist or payment due date from 今天／明天", () => {
+    const list = { type: "checklist", title: "準備", dueDate: null, entries: ["背心", "安全帽"], evidence: "今天下午4:30要接小孩下課，並且穿上背心和戴上安全帽", needsReview: false, missingFields: [] };
+    const r1 = guardExtraction(wrap(list), SRC12, opts);
+    if (!r1.ok) throw new Error("expected ok");
+    expect((r1.result.items[0] as any).dueDate).toBe("2026-12-22");
+    const r2 = guardExtraction(wrap(payment({ dueDate: null, amountMinor: 35000, evidence: "350元請於明天前繳交" })), "350元請於明天前繳交。", opts);
+    if (!r2.ok) throw new Error("expected ok");
+    expect((r2.result.items[0] as any).dueDate).toBe("2026-12-23");
+  });
+
+  it("replaces a different date the model guessed for 明天", () => {
+    const r = guardExtraction(wrap(payment({ dueDate: "2026-12-30", amountMinor: 35000, evidence: "350元請於明天前繳交" })), "350元請於明天前繳交。", opts);
+    if (!r.ok) throw new Error("expected ok");
+    expect((r.result.items[0] as any).dueDate).toBe("2026-12-23");
+  });
+
+  it("leaves dates blank without a receipt date, and for week-based words", () => {
+    const r1 = guardExtraction(wrap(ev()), SRC12);
+    if (!r1.ok) throw new Error("expected ok");
+    expect((r1.result.items[0] as any).startAt).toBeNull();
+    const r2 = guardExtraction(wrap(payment({ dueDate: null, amountMinor: 35000, evidence: "350元請於本週五前繳交" })), "350元請於本週五前繳交。", opts);
+    if (!r2.ok) throw new Error("expected ok");
+    expect((r2.result.items[0] as any).dueDate).toBeNull();
+  });
+});

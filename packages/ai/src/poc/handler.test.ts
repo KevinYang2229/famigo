@@ -137,4 +137,13 @@ describe("handlePocExtract（計畫 A）", () => {
     expect(logs[0]).toMatchObject({ requestId: "req_test", kind: "text", status: 200 });
     expect(Object.keys(logs[0]!).sort()).toEqual(["chars", "costNtd", "errorCode", "kind", "latencyMs", "requestId", "status"].sort());
   });
+
+  it("fills 今天 from the request's receipt date (D-12)", async () => {
+    const text = "今天下午4:30要接小孩下課。";
+    const raw = { schemaVersion: "1", warnings: [], items: [{ type: "event", title: "接小孩", startAt: null, endAt: null, allDayDate: null, evidence: "今天下午4:30要接小孩下課", needsReview: true, missingFields: ["startAt"] }] };
+    const { d } = deps({ extractText: async () => ({ raw, model: "x", latencyMs: 1, usage }) });
+    const r = await call({ ...textBody, text, referenceDate: "2026-12-22" }, d);
+    const body = PocExtractResponse.parse(r.body);
+    expect((body.result.items[0] as { startAt: string }).startAt).toBe("2026-12-22T16:30:00+08:00");
+  });
 });

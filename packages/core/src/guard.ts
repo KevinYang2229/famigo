@@ -9,6 +9,7 @@ import { findAmounts } from "./amounts";
 import { findDateMentions, findRelativeDates, normalizeText } from "./dates";
 import { looksSuspicious, scamReasons } from "./scam";
 import { waitingForNewDate } from "./postponed";
+import { findClockTime, resolveRelativeDay } from "./relative-day";
 
 /**
  * AI 輸出防線（docs/06 步驟 4、docs/03 日期規則）。
@@ -63,7 +64,12 @@ function sentenceAround(src: string, needle: string): string {
   return src.slice(start, rest < 0 ? src.length : i + needle.length + rest + 1);
 }
 
-export function guardExtraction(raw: unknown, sourceText: string): GuardOutcome {
+export interface GuardOptions {
+  /** 收到通知的日期（Asia/Taipei，YYYY-MM-DD）；有提供時，「今天／明天／後天」會換算成日期（D-12） */
+  referenceDate?: string;
+}
+
+export function guardExtraction(raw: unknown, sourceText: string, opts: GuardOptions = {}): GuardOutcome {
   let data = raw;
   if (typeof raw === "string") {
     try {
@@ -158,6 +164,24 @@ export function guardExtraction(raw: unknown, sourceText: string): GuardOutcome 
     const mentions = findDateMentions(parseable);
     const relatives = findRelativeDates(parseable);
     const dateHits: string[] = [];
+    // D-12：依據沒有寫出日期、只寫「今天／明天／後天」→ 依收到日期換算（由程式算，不採用模型猜的日期），時間取自原文
+    const relDay =
+      opts.referenceDate && !waiting && mentions.length === 0 ? resolveRelativeDay(item.evidence, opts.referenceDate) : null;
+    if (relDay) {
+      const rec = item as Record<string, unknown>;
+      for (const f of dateFields) rec[f] = null;
+      const filled = item.type === "event" ? ["startAt", "allDayDate"] : ["dueDate"];
+      if (item.type === "event") {
+        const t = findClockTime(item.evidence);
+        if (t) rec.startAt = `${relDay.iso}T${t.hhmm}:00+08:00`;
+        else rec.allDayDate = relDay.iso;
+      } else {
+        rec.dueDate = relDay.iso;
+      }
+      item.missingFields = item.missingFields.filter((f) => !filled.includes(f));
+      item.needsReview = true;
+      warn("RELATIVE_DATE", `原文寫「${relDay.raw}」，依收到日期換算為 ${relDay.iso}，請確認`, relDay.raw);
+    }
     // D-1：依據裡只有沒寫年份的日期、模型也留空時，仍要標缺年並要求確認（模型可能忘了標）
     if (!waiting && dateFields.every((f) => item[f as keyof typeof item] == null)) {
       const yearless = mentions.find((m) => m.year === null);
@@ -166,7 +190,7 @@ export function guardExtraction(raw: unknown, sourceText: string): GuardOutcome 
         warn("MISSING_YEAR", "原文未寫年份，日期留空，請家長填寫", yearless.raw);
       }
     }
-    for (const f of dateFields) {
+    for (const f of relDay ? [] : dateFields) {
       const v = item[f as keyof typeof item] as string | null;
       if (v == null) continue;
       const [y, mo, d] = v.slice(0, 10).split("-").map(Number) as [number, number, number];

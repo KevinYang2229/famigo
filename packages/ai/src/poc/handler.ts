@@ -142,7 +142,7 @@ export async function handlePocExtract(
 
   // 6. 檢查層：照片以 OCR 轉錄為原文依據
   const source = input.kind === "image" ? (out.sourceText ?? "") : input.text;
-  const g = guardExtraction(out.raw, source);
+  const g = guardExtraction(out.raw, source, { referenceDate: input.referenceDate });
   if (!g.ok) return fail("UNAVAILABLE");
 
   const body: PocExtractResponse = {

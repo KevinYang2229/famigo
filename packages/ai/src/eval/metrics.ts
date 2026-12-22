@@ -88,7 +88,7 @@ function countRawValues(raw: unknown): number {
 /**
  * @param guardSource 檢查層比對依據用的原文；影像流程傳入 OCR 文字（與正式環境相同），預設為樣本原文。
  */
-export function scoreSample(sample: Pick<EvalSample, "id" | "category" | "text" | "expected">, raw: unknown, meta: RunMeta = {}, guardSource?: string): SampleScore {
+export function scoreSample(sample: Pick<EvalSample, "id" | "category" | "text" | "expected"> & { referenceDate?: string }, raw: unknown, meta: RunMeta = {}, guardSource?: string): SampleScore {
   const exp = sample.expected.items;
   const expDates = exp.filter((e) => e.type !== "checklist" && e.date && !e.dateMayBeNull).length;
   const expAmounts = exp.filter((e) => e.type === "payment" && e.amountMinor != null).length;
@@ -113,7 +113,8 @@ export function scoreSample(sample: Pick<EvalSample, "id" | "category" | "text" 
     meta,
   };
 
-  const g = guardExtraction(raw, guardSource ?? sample.text);
+  // 與正式環境相同：提供收到日期，讓「今天／明天」依 D-12 換算
+  const g = guardExtraction(raw, guardSource ?? sample.text, { referenceDate: sample.referenceDate });
   if (!g.ok) return base;
   base.jsonValid = true;
   base.scam.flagged = g.result.warnings.some((w) => w.code === "SUSPICIOUS_MESSAGE");
