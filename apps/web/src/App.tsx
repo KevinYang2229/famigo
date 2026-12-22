@@ -9,6 +9,8 @@ import {
   draftsFrom,
   evidenceRanges,
   formatAvailableFrom,
+  mapUrl,
+  splitWearItems,
   formatDate,
   groupTasks,
   TYPE_LABEL,
@@ -414,7 +416,7 @@ function CandidateCard({
             type="date"
             value={d.date ?? ""}
             onChange={(e) => onChange({ date: e.target.value || null })}
-            className="min-h-11 w-full rounded-lg border border-line bg-white px-3"
+            className="date-input min-h-11 w-full rounded-lg border border-line bg-white px-3"
           />
         </Field>
         {d.type === "event" && (
@@ -424,7 +426,7 @@ function CandidateCard({
               type="time"
               value={d.time ?? ""}
               onChange={(e) => onChange({ time: e.target.value || null })}
-              className="min-h-11 w-full rounded-lg border border-line bg-white px-3"
+              className="date-input min-h-11 w-full rounded-lg border border-line bg-white px-3"
             />
           </Field>
         )}
@@ -456,6 +458,7 @@ function CandidateCard({
             placeholder="原文沒寫地點"
             className="min-h-11 w-full rounded-lg border border-line bg-white px-3"
           />
+          {d.location?.trim() && <MapLink location={d.location} className="mt-1 inline-flex min-h-11 items-center" />}
         </Field>
         {(d.availableFrom || d.hoursNote) && (
           <dl className="mt-2 space-y-1 text-[0.95rem]">
@@ -475,15 +478,8 @@ function CandidateCard({
         )}
       </div>
 
-      {d.type === "checklist" && d.entries.length > 0 && (
-        <ul className="mt-3 flex flex-wrap gap-2" aria-label="要準備的東西">
-          {d.entries.map((e) => (
-            <li key={e} className="rounded-full bg-page px-3 py-1 text-[0.95rem]">
-              {e}
-            </li>
-          ))}
-        </ul>
-      )}
+      {d.type === "checklist" && d.entries.length > 0 && <Tags label="要準備的東西" items={d.entries} />}
+      {d.type === "event" && splitWearItems(d.title).items.length > 0 && <Tags label="要穿戴的東西" items={splitWearItems(d.title).items} />}
 
       {d.hints.length > 0 && (
         <ul className="mt-3 space-y-1.5">
@@ -512,9 +508,35 @@ function CandidateCard({
   );
 }
 
+function Tags({ label, items }: { label: string; items: string[] }) {
+  return (
+    <ul className="mt-3 flex flex-wrap gap-2" aria-label={label}>
+      {items.map((e) => (
+        <li key={e} className="rounded-full bg-page px-3 py-1 text-[0.95rem]">
+          {e}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function MapLink({ location, label = "在 Google 地圖查看", className = "" }: { location: string; label?: string; className?: string }) {
+  return (
+    <a
+      href={mapUrl(location)}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`在 Google 地圖查看「${location}」（另開視窗）`}
+      className={`text-brand underline underline-offset-2 hover:text-brand-deep ${className}`}
+    >
+      {label}
+    </a>
+  );
+}
+
 function Field({ label, htmlFor, children }: { label: string; htmlFor: string; children: React.ReactNode }) {
   return (
-    <div>
+    <div className="min-w-0">
       <label htmlFor={htmlFor} className="mb-1 block text-sm font-medium text-ink-soft">
         {label}
       </label>
@@ -554,15 +576,16 @@ function TaskList({ today, tasks, onToggle }: { today: string; tasks: Task[]; on
                     />
                   </label>
                   <div className={`min-w-0 flex-1 py-2 ${t.done ? "text-ink-soft line-through" : ""}`}>
-                    <p className="font-medium">{t.title}</p>
+                    <p className="font-medium">{t.type === "event" ? splitWearItems(t.title).base : t.title}</p>
                     <p className="mt-0.5 flex flex-wrap gap-x-3 text-sm text-ink-soft">
                       <span>{TYPE_LABEL[t.type]}</span>
                       {t.date && <span>{formatDate(t.date, today)}{t.time ? ` ${t.time}` : ""}</span>}
                       {t.waitingNewDate && <span>已延期，收到新通知再填日期</span>}
-                      {t.location && <span>{t.location}</span>}
+                      {t.location && <MapLink location={t.location} label={t.location} />}
                       {t.availableFrom && <span>{formatAvailableFrom(t.availableFrom, today)}可辦理</span>}
                       {t.amountMinor != null && <span>{formatTwd(t.amountMinor)}</span>}
                       {t.entries.length > 0 && <span>{t.entries.join("、")}</span>}
+                      {t.type === "event" && splitWearItems(t.title).items.length > 0 && <span>穿戴：{splitWearItems(t.title).items.join("、")}</span>}
                     </p>
                     {t.hoursNote && <p className="mt-0.5 text-sm text-ink-soft">營業時間：{t.hoursNote}</p>}
                   </div>

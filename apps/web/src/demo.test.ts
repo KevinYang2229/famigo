@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import data from "./demo-data.json";
-import { draftsFrom, evidenceRanges, formatAvailableFrom, groupTasks, hintsFor, toTask, type Task } from "./demo";
+import { draftsFrom, evidenceRanges, formatAvailableFrom, groupTasks, hintsFor, mapUrl, splitWearItems, toTask, type Task } from "./demo";
 import type { ExtractionResult } from "@famigo/contracts";
 
 const notice = (id: string) => data.notices.find((n) => n.id === id)!;
 const result = (id: string) => notice(id).result as ExtractionResult;
 
 describe("hintsFor", () => {
+  it("quotes the actual relative word (今天, not a fixed 明天)", () => {
+    const item = { type: "event", title: "接小孩", startAt: "2026-12-22T16:30:00+08:00", endAt: null, allDayDate: null, evidence: "今天下午4:30要接小孩下課", needsReview: true, missingFields: [] } as never;
+    const texts = hintsFor(item, [{ code: "RELATIVE_DATE", message: "x", evidence: "今天" }]).map((h) => h.text);
+    expect(texts).toContain("原文寫「今天」，已依收到通知的日期換算，請確認日期");
+  });
   it("asks to confirm the year when the source had none", () => {
     const r = result("syn-missing_year-01");
     const hints = hintsFor(r.items[0]!, r.warnings);
@@ -149,5 +154,25 @@ describe("D-6 地點與可辦理時段", () => {
       }],
     };
     expect(draftsFrom(ev)[0]!.hoursNote).toBeNull();
+  });
+});
+
+describe("mapUrl", () => {
+  it("builds a Google Maps search link with the place encoded", () => {
+    expect(mapUrl(" 示範郵局 ")).toBe("https://www.google.com/maps/search/?api=1&query=%E7%A4%BA%E7%AF%84%E9%83%B5%E5%B1%80");
+    expect(mapUrl("範例路100號&2樓")).toContain("query=%E7%AF%84%E4%BE%8B%E8%B7%AF100%E8%99%9F%262%E6%A8%93");
+  });
+});
+
+describe("splitWearItems", () => {
+  it("turns the bracketed things to wear into tags", () => {
+    expect(splitWearItems("接小孩下課（穿背心、戴安全帽）")).toEqual({ base: "接小孩下課", items: ["穿背心", "戴安全帽"] });
+    expect(splitWearItems("運動會(穿運動服和戴帽子)")).toEqual({ base: "運動會", items: ["穿運動服", "戴帽子"] });
+    expect(splitWearItems("單車體驗（參加者戴安全帽）")).toEqual({ base: "單車體驗", items: ["戴安全帽"] });
+  });
+  it("leaves titles without a trailing bracket alone", () => {
+    expect(splitWearItems("小兒科門診")).toEqual({ base: "小兒科門診", items: [] });
+    expect(splitWearItems("（重要）家長會")).toEqual({ base: "（重要）家長會", items: [] });
+    expect(splitWearItems("家長會（第二次）")).toEqual({ base: "家長會（第二次）", items: [] });
   });
 });

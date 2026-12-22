@@ -72,7 +72,11 @@ export function hintsFor(item: ExtractedItem, warnings: Warning[]): Hint[] {
     if (w.code === "ROC_YEAR_CONVERTED") add({ tone: "info", text: "原文是民國年，已換成西元" });
     if (w.code === "AMBIGUOUS_DATE" && !waiting) add({ tone: "review", text: "期限可能會變動（例如遇假日順延），請確認" });
     if (w.code === "WEEKDAY_MISMATCH") add({ tone: "review", text: "日期和星期對不上，請確認哪個才對" });
-    if (w.code === "RELATIVE_DATE" && date) add({ tone: "review", text: "原文用「明天」這類說法，請確認日期" });
+    if (w.code === "RELATIVE_DATE" && date) {
+      // 引用原文實際的說法（今天／明天…），避免一律寫「明天」讓家長困惑
+      const word = w.evidence && w.evidence.length <= 4 ? w.evidence : null;
+      add({ tone: "review", text: word ? `原文寫「${word}」，已依收到通知的日期換算，請確認日期` : "原文用「今天、明天」這類說法，已依收到通知的日期換算，請確認日期" });
+    }
     if (w.code === "LOW_QUALITY_INPUT") add({ tone: "review", text: "原文有看不清楚的字，請對照通知確認" });
     if (w.code === "UNGROUNDED_VALUE") add({ tone: "review", text: "有些內容在原文找不到，已經留空" });
   }
@@ -172,6 +176,27 @@ export function formatDate(iso: string, today?: string): string {
 export const TYPE_LABEL: Record<ItemType, string> = { payment: "繳費", event: "行程", checklist: "準備" };
 
 /** D-6：「12/22（二）12:00 起」；只有日期時不寫時間。 */
+/**
+ * 事件標題結尾括號裡的穿戴事項（prompt 規則 16：「接小孩下課（穿背心、戴安全帽）」）拆成標籤顯示。
+ * 只影響畫面，不改契約；沒有括號就回傳原標題、空清單。
+ */
+export function splitWearItems(title: string): { base: string; items: string[] } {
+  const m = /^(.+?)\s*[（(]([^（）()]+)[）)]\s*$/.exec(title);
+  if (!m) return { base: title, items: [] };
+  // 去掉「參加者／學生請」這類開頭，只留「穿…／戴…」
+  const items = m[2]!
+    .split(/[、，,／/]|和|及/)
+    .map((x) => x.trim().replace(/^(?:參加者|參加人員|學生|家長|小孩|孩子|幼兒|全體)?(?:請|需|須|要)?(?:自行)?/, ""))
+    .filter(Boolean);
+  // 每一項都要是「穿…／戴…」才算，避免「家長會（第二次）」被當成穿戴事項
+  return items.length && items.every((x) => /^[穿戴]/.test(x)) ? { base: m[1]!, items } : { base: title, items: [] };
+}
+
+/** 地點 → Google 地圖搜尋連結（一般網址，不需金鑰；iPhone 有裝 App 會直接開 App）。 */
+export function mapUrl(location: string): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location.trim())}`;
+}
+
 export function formatAvailableFrom(v: string, today?: string): string {
   const date = formatDate(v.slice(0, 10), today);
   return v.length > 10 ? `${date}${v.slice(11, 16)} 起` : `${date}起`;

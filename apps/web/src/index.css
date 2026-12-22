@@ -41,3 +41,17 @@ html {
   background-repeat: no-repeat, no-repeat, repeat-x;
   background-position: 0 0, 0 0, 0 50%;
 }
+
+/* iOS Safari 的日期／時間欄位有內建最小寬度，會撐破卡片：允許縮小並靠左對齊 */
+.date-input {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  -webkit-appearance: none;
+  appearance: none;
+  text-align: left;
+}
+.date-input::-webkit-date-and-time-value {
+  text-align: left;
+  margin: 0;
+}
