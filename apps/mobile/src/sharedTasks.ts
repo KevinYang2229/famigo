@@ -1,6 +1,10 @@
 import { platformOrigin } from "./platform";
 import type { CloudTask } from "./taskSync";
-export type Directory = { members: string[]; joined: { id: string; nickname: string }[] };
+export type Directory = {
+  members: string[];
+  memberDetails?: { id: string; nickname: string }[];
+  joined: { id: string; nickname: string }[];
+};
 const validId = (id: unknown) => typeof id === "string" && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id);
 const named = (v: unknown) => typeof v === "string" && !!v.trim();
 export async function sharedRequest(
@@ -36,7 +40,18 @@ export async function sharedRequest(
       !data.joined.every((f: Directory["joined"][number]) => validId(f?.id) && named(f.nickname))
     )
       throw invalid;
-    return { members: data.members, joined: data.joined };
+    const details = data.memberDetails;
+    if (
+      details !== undefined &&
+      (!Array.isArray(details) ||
+        details.length !== data.members.length ||
+        !details.every(
+          (m: { id: string; nickname: string }, i: number) =>
+            validId(m?.id) && m.id !== uid && m.nickname === data.members[i],
+        ))
+    )
+      throw invalid;
+    return { members: data.members, joined: data.joined, memberDetails: details };
   }
   const rows = task ? [data.row] : data.rows;
   if (
@@ -54,4 +69,30 @@ export async function sharedRequest(
   )
     throw invalid;
   return rows;
+}
+
+export type MembershipChange = { action: "leave" | "remove"; target: string };
+export async function changeMembership(
+  base: string,
+  uid: string,
+  token: string,
+  signal: AbortSignal,
+  { action, target }: MembershipChange,
+  request: typeof fetch = fetch,
+) {
+  const origin = platformOrigin(base);
+  if (!origin || !token || !validId(uid) || !validId(target) || uid === target) throw Error("請重新核對家庭成員。");
+  const res = await request(origin + "/api/families/membership", {
+    method: "POST",
+    signal,
+    redirect: "error",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ uid, action, target }),
+  });
+  if (res.status === 409) throw Error("成員資格已變動，請重新載入家庭。");
+  if (res.status === 401 || res.status === 403) throw Error("請重新驗證會員身分。");
+  if (!res.ok) throw Error("無法確認操作結果，請重新載入家庭。");
+  const data = await res.json();
+  if (data?.uid !== uid || data.action !== action || data.target !== target)
+    throw Error("無法確認操作結果，請重新載入家庭。");
 }

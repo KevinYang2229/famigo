@@ -2,7 +2,7 @@ import { InvitePanel } from "./InvitePanel";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View, StyleSheet } from "react-native";
 import type { AuthClient } from "@supabase/auth-js";
-import { sharedRequest, type Directory } from "./sharedTasks";
+import { changeMembership, type MembershipChange, sharedRequest, type Directory } from "./sharedTasks";
 import type { CloudTask } from "./taskSync";
 
 export function SharedPanel({
@@ -24,7 +24,9 @@ export function SharedPanel({
   const [busy, setBusy] = useState(false);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
-  async function load(id?: string, task?: CloudTask) {
+  const [confirm, setConfirm] = useState<(MembershipChange & { nickname: string }) | null>(null);
+  async function load(id?: string, task?: CloudTask, change?: MembershipChange) {
+    setConfirm(null);
     if (disabled || active.current) return;
     const c = new AbortController();
     active.current = c;
@@ -37,6 +39,11 @@ export function SharedPanel({
     try {
       const { data } = await auth.getSession();
       if (data.session?.user.id !== uid || c.signal.aborted) throw Error("請重新登入。");
+      if (change) {
+        await changeMembership(base, uid, data.session.access_token, c.signal, change);
+        if (c.signal.aborted) return;
+        setMessage(change.action === "remove" ? "已移除成員。" : "已退出家庭。");
+      }
       const result = await sharedRequest(base, uid, data.session.access_token, c.signal, id, task);
       if (c.signal.aborted) return;
       if (Array.isArray(result)) {
@@ -57,6 +64,28 @@ export function SharedPanel({
     }
   }
   const blocked = busy || disabled;
+  const remove = confirm?.action === "remove";
+  const confirmation = confirm && (
+    <View style={s.confirm}>
+      <Text style={s.title}>
+        {remove
+          ? "移除成員 " + confirm.nickname + " · " + confirm.target.slice(-6)
+          : "退出家庭 " + confirm.target.slice(-6) + " · 我是 " + confirm.nickname}
+        ？
+      </Text>
+      <Text style={s.note}>
+        {remove ? "對方" : "你"}將無法再存取此家庭的共享待辦。家庭待辦會保留，重新加入需要新的邀請碼。
+      </Text>
+      <View style={s.wrap}>
+        <Pressable accessibilityRole="button" disabled={blocked} onPress={() => setConfirm(null)}>
+          <Text style={s.action}>取消</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" disabled={blocked} onPress={() => void load(undefined, undefined, confirm)}>
+          <Text style={s.danger}>{remove ? "確認移除" : "確認退出"}</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
   return (
     <View style={s.panel}>
       <Pressable
@@ -65,6 +94,8 @@ export function SharedPanel({
         disabled={blocked}
         onPress={() => {
           setOpen(!open);
+          setConfirm(null);
+          setMessage("");
           if (!open) void load();
           else {
             setDirectory(undefined);
@@ -80,7 +111,27 @@ export function SharedPanel({
           <Text style={s.note}>勾選會直接更新家庭雲端清單。最新 100 筆，不會匯入手機。</Text>
           {directory && (
             <>
-              <Text style={s.note}>我的家庭成員 · {directory.members.join("、") || "尚無其他成員"}</Text>
+              <Text style={s.note}>
+                我的家庭成員 ·{" "}
+                {directory.memberDetails ? directory.members.length : directory.members.join("、") || "尚無其他成員"}
+              </Text>
+              {directory.memberDetails?.map((m) => (
+                <View key={m.id} style={s.item}>
+                  <Text style={[s.note, { flex: 1 }]}>
+                    {m.nickname} · {m.id.slice(-6)}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={"移除 " + m.nickname + " " + m.id.slice(-6)}
+                    disabled={blocked}
+                    onPress={() => setConfirm({ action: "remove", target: m.id, nickname: m.nickname })}
+                  >
+                    <Text style={s.danger}>移除</Text>
+                  </Pressable>
+                </View>
+              ))}
+              {confirm?.action === "remove" && confirmation}
+
               <View style={s.wrap}>
                 {[{ id: uid, nickname: "" }, ...directory.joined].map((f) => (
                   <Pressable
@@ -97,6 +148,23 @@ export function SharedPanel({
                   </Pressable>
                 ))}
               </View>
+              {directory.joined
+                .filter((f) => f.id === family)
+                .map((f) => (
+                  <View key={f.id}>
+                    {confirm?.action === "leave" ? (
+                      confirmation
+                    ) : (
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={blocked}
+                        onPress={() => setConfirm({ action: "leave", target: f.id, nickname: f.nickname })}
+                      >
+                        <Text style={s.danger}>退出家庭 {f.id.slice(-6)}</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                ))}
               {!family && (
                 <Text style={s.note}>
                   {directory.joined.length ? "選擇家庭查看待辦。" : "尚未加入其他家庭，可查看自己的雲端待辦。"}
@@ -148,6 +216,8 @@ export function SharedPanel({
   );
 }
 const s = StyleSheet.create({
+  danger: { fontSize: 16, color: "#A03930", fontWeight: "600" },
+  confirm: { padding: 14, gap: 12, borderRadius: 14, backgroundColor: "#FFF3EF" },
   panel: { gap: 10, paddingVertical: 10 },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   chip: { padding: 12, backgroundColor: "#E7F4F0", borderRadius: 16 },

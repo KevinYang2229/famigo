@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { sharedRequest } from "./sharedTasks";
+import { sharedRequest, changeMembership } from "./sharedTasks";
 const uid = "00000000-0000-4000-8000-000000000001",
   family = "00000000-0000-4000-8000-000000000002";
 const args = ["https://example.invalid", uid, "token", new AbortController().signal] as const;
@@ -30,4 +30,22 @@ it("勾選只傳識別碼和前後狀態，核對回傳項目", async () => {
   await expect(
     sharedRequest(...args, family, task, async () => Response.json({ uid, family, row: task })),
   ).rejects.toThrow();
+});
+it("同名成員以帳號區分，移除只傳指定 ID", async () => {
+  const memberDetails = [family, task.id].map((id) => ({ id, nickname: "測試" }));
+  const list = { joined: [], members: ["測試", "測試"], memberDetails };
+  await expect(sharedRequest(...args, undefined, undefined, async () => Response.json({ uid, ...list }))).resolves.toEqual(
+    list,
+  );
+  const change = { action: "remove", target: task.id } as const;
+  const request = vi.fn(async (_u: unknown, options?: RequestInit) => Response.json(JSON.parse(String(options?.body))));
+  await changeMembership(...args, change, request);
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({ uid, ...change });
+});
+it("禁止退出自己的家庭，拒絕不符的回應與重送", async () => {
+  const request = vi.fn(async () => Response.json({ uid, target: family, action: "remove" }));
+  await expect(changeMembership(...args, { action: "leave", target: uid }, request)).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+  await expect(changeMembership(...args, { action: "leave", target: family }, request)).rejects.toThrow();
+  expect(request).toHaveBeenCalledTimes(1);
 });
