@@ -30,7 +30,7 @@ export function FamilyChat({
   const [drafts, setDrafts] = useState<Candidate[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
   async function send() {
@@ -80,8 +80,8 @@ export function FamilyChat({
       {open && (
         <>
           <Text style={s.note}>
-            只查詢本人空間最新 100 筆雲端待辦。未上傳的待辦可透過「待辦同步」上傳。送出會提供問題與最近 6 輪對話給
-            AI，並使用提問額度。離開待辦頁會清除對話。
+            只查詢本人空間最新 100 筆雲端待辦。未上傳的待辦可透過「我的 → 待辦同步」上傳。送出會提供問題與最近 6 輪對話給
+            AI，並使用提問額度。切換分頁保留對話，進入待辦編輯、整理通知或登出後會清除。
           </Text>
           {history.map((turn, i) => (
             <View key={i} style={s.group}>

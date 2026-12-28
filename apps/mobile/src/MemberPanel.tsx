@@ -170,11 +170,13 @@ export function useMembership() {
 export function MemberPanel({
   member,
   locked = false,
+  section = "account",
   onAdd,
   tasks,
   onChange,
 }: {
   locked?: boolean;
+  section?: "account" | "family" | "chat";
   member: ReturnType<typeof useMembership>;
   tasks: Task[];
   onChange: (tasks: Task[]) => boolean;
@@ -197,7 +199,19 @@ export function MemberPanel({
     setMessage,
     run,
   } = member;
-  if (!auth) return null;
+  if (!auth) return <Text style={s.note}>尚未設定會員服務，仍可使用本機待辦。</Text>;
+  if (section !== "account") {
+    if (locked || state !== "connected" || !uid || member.verified !== uid) return null;
+    return (
+      <View style={s.card}>
+        {section === "family" ? (
+          <SharedPanel key={"shared" + uid} uid={uid} auth={auth} base={platform} disabled={busy} />
+        ) : (
+          <FamilyChat key={uid} uid={uid} auth={auth} base={platform} disabled={busy} onAdd={onAdd} />
+        )}
+      </View>
+    );
+  }
   return (
     <View style={s.card}>
       <Pressable
@@ -302,12 +316,6 @@ export function MemberPanel({
           onChange={onChange}
           disabled={busy}
         />
-      )}
-      {!locked && state === "connected" && uid && member.verified === uid && (
-        <SharedPanel key={"shared" + uid} uid={uid} auth={auth} base={platform} disabled={busy} />
-      )}
-      {!locked && state === "connected" && uid && member.verified === uid && (
-        <FamilyChat key={uid} uid={uid} auth={auth} base={platform} disabled={busy} onAdd={onAdd} />
       )}
     </View>
   );

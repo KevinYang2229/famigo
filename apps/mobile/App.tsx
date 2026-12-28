@@ -3,6 +3,8 @@
  * 待辦清單 → 整理新通知（分享進來／拍照／選照片／貼文字）→ 家長確認 → 存成待辦（預設存在手機，可逐筆同步）。
  * 沿用網頁版 PoC 服務（邀請碼、同意版本、每日上限）；原文與照片不保存。
  */
+import { AppTabs, tabs, type Tab } from "./src/AppTabs";
+import { homeSummary } from "./src/homeSummary";
 import { MemberPanel, useMembership } from "./src/MemberPanel";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
@@ -88,6 +90,7 @@ function Locked({ member }: { member: Member }) {
 function Workspace({ member, scope }: { member: Member; scope: Scope }) {
   const [tasks, setTasks] = useState(() => loadTasks(scope));
   const [legacy, setLegacy] = useState(() => (scope === "guest" ? 0 : legacyCount()));
+  const [tab, setTab] = useState<Tab>("home");
   const [screen, setScreen] = useState<Screen>({ k: "list" });
   const [source, setSource] = useState<Source | null>(null);
   const alive = useRef(true);
@@ -164,6 +167,8 @@ function Workspace({ member, scope }: { member: Member; scope: Scope }) {
       <StatusBar style="dark" />
       {screen.k === "list" && (
         <TaskScreen
+          tab={tab}
+          select={setTab}
           member={member}
           legacy={legacy}
           claim={claim}
@@ -204,6 +209,7 @@ function Workspace({ member, scope }: { member: Member; scope: Scope }) {
           onCancel={done}
           onCreate={() => {
             if (!commit(addFromDrafts(tasks, screen.drafts))) return;
+            setTab("tasks");
             done();
           }}
         />
@@ -215,6 +221,8 @@ function Workspace({ member, scope }: { member: Member; scope: Scope }) {
 /* ───────── 待辦清單 ───────── */
 
 function TaskScreen({
+  tab,
+  select,
   member,
   legacy,
   claim,
@@ -223,6 +231,8 @@ function TaskScreen({
   onEdit,
   onChange,
 }: {
+  tab: Tab;
+  select: (tab: Tab) => void;
   member: Member;
   legacy: number;
   claim: () => void;
@@ -246,56 +256,139 @@ function TaskScreen({
       { text: "刪除", style: "destructive", onPress: () => onChange(removeTask(tasks, t.id)) },
     ]);
 
+  const summary = homeSummary(tasks, today);
+  const panel = (section: "family" | "chat" | "account") => (
+    <MemberPanel
+      section={section}
+      member={member}
+      tasks={tasks}
+      onChange={(next) => onChange(next, "download")}
+      onAdd={(draft) => onChange(addFromDrafts(tasks, [draft]))}
+    />
+  );
+  function account() {
+    member.setExpanded(true);
+    select("account");
+  }
+  const pageStyle = (id: Tab) => ({ flex: 1, display: tab === id ? ("flex" as const) : ("none" as const) });
   return (
-    <ScrollView contentContainerStyle={s.body}>
-      <View style={s.header}>
-        <Text style={s.brand}>Famigo</Text>
-        <Text style={s.small}>今天 {formatDate(today, today)}</Text>
-      </View>
-      <MemberPanel
-        member={member}
-        tasks={tasks}
-        onChange={(next) => onChange(next, "download")}
-        onAdd={(draft) => onChange(addFromDrafts(tasks, [draft]))}
-      />
-      {member.state === "guest" && <Text style={s.small}>訪客清單 · 此裝置共用，登入後將切換至個人清單。</Text>}
-      {member.state === "offline" && <Text style={s.small}>目前使用本機資料，連線後請重新驗證。</Text>}
-      {member.state === "connected" && legacy > 0 && (
-        <Pressable disabled={member.busy} accessibilityRole="button" onPress={claim}>
-          <Text style={s.p}>移入舊版手機清單（{legacy} 筆）</Text>
+    <>
+      <ScrollView style={pageStyle("home")} contentContainerStyle={s.body}>
+        <View style={s.header}>
+          <Text style={s.brand}>Famigo</Text>
+          <Text style={s.small}>{formatDate(today, today)}</Text>
+        </View>
+        <View style={{ backgroundColor: C.brand, padding: 20, borderRadius: 22, gap: 16 }}>
+          <Text style={{ color: "#DAF1EB", fontSize: 15 }}>
+            {member.state === "guest" ? "訪客清單 · 此裝置共用" : "個人待辦"}
+          </Text>
+          <Text style={{ color: "white", fontWeight: "700", fontSize: 24 }}>今天有 {summary.today} 件待辦</Text>
+          <Text style={{ color: "white", fontSize: 16 }}>
+            已逾期 {summary.late} 件　·　共 {summary.pending} 件未完成
+          </Text>
+        </View>
+        <Pressable accessibilityRole="button" onPress={onNew} style={s.primary}>
+          <Text style={s.primaryText}>＋ 整理新通知</Text>
         </Pressable>
-      )}
-      {member.state === "connected" && legacy < 0 && <Text style={s.small}>舊清單無法讀取，已保留原始檔。</Text>}
-      <Pressable
-        accessibilityRole="button"
-        onPress={onNew}
-        style={({ pressed }) => [s.primary, pressed && { opacity: 0.85 }]}
-      >
-        <Text style={s.primaryText}>整理新通知</Text>
-      </Pressable>
-      {tasks.length === 0 && <Text style={s.p}>還沒有待辦。按「整理新通知」，或在 LINE、照片裡把通知分享給 Famigo。</Text>}
-      {groups
-        .filter(([, list]) => list.length > 0)
-        .map(([name, list]) => (
-          <View key={name} style={{ gap: 8 }}>
-            <Text style={[s.groupTitle, name === "已經過期" && { color: C.warn }]}>{name}</Text>
-            {list.map((t) => (
-              <TaskRow
-                key={t.id}
-                t={t}
-                today={today}
-                onToggle={() => onChange(toggleTask(tasks, t.id))}
-                onEdit={() => onEdit(t.id)}
-                onDelete={() => confirmDelete(t)}
-              />
-            ))}
-          </View>
+        {member.state !== "connected" && (
+          <Pressable accessibilityRole="button" style={s.card} onPress={account}>
+            <Text style={s.link}>
+              {member.state === "guest" ? "登入會員，使用家庭共享與 AI 助理" : "目前離線，前往重新驗證"}
+            </Text>
+          </Pressable>
+        )}
+        <View style={s.header}>
+          <Text style={s.groupTitle}>接下來的待辦</Text>
+          <Pressable accessibilityRole="button" onPress={() => select("tasks")}>
+            <Text style={s.link}>查看全部</Text>
+          </Pressable>
+        </View>
+        {!summary.pending && (
+          <Text style={s.p}>{tasks.length ? "待辦都完成了。" : "可以從 LINE 分享通知，或點「整理新通知」加入待辦。"}</Text>
+        )}
+        {summary.preview.map((t) => (
+          <TaskRow
+            key={t.id}
+            t={t}
+            today={today}
+            onToggle={() => onChange(toggleTask(tasks, t.id))}
+            onEdit={() => onEdit(t.id)}
+            onDelete={() => confirmDelete(t)}
+          />
         ))}
-      <Text style={s.small}>
-        點方框標示完成，點內容可以修改，長按可以刪除。未上傳的待辦預設存在手機，可逐筆同步，刪除 App
-        將移除本機資料。前一天晚上 8 點和當天早上 7:30 會提醒；通知不顯示事項名稱。
-      </Text>
-    </ScrollView>
+      </ScrollView>
+      <ScrollView style={pageStyle("tasks")} contentContainerStyle={s.body}>
+        <View style={s.header}>
+          <Text style={s.title}>待辦</Text>
+          <Text style={s.small}>{summary.pending} 件未完成</Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onNew}
+          style={({ pressed }) => [s.primary, pressed && { opacity: 0.85 }]}
+        >
+          <Text style={s.primaryText}>整理新通知</Text>
+        </Pressable>
+        {tasks.length === 0 && <Text style={s.p}>還沒有待辦。按「整理新通知」，或在 LINE、照片裡把通知分享給 Famigo。</Text>}
+        {groups
+          .filter(([, list]) => list.length > 0)
+          .map(([name, list]) => (
+            <View key={name} style={{ gap: 8 }}>
+              <Text style={[s.groupTitle, name === "已經過期" && { color: C.warn }]}>{name}</Text>
+              {list.map((t) => (
+                <TaskRow
+                  key={t.id}
+                  t={t}
+                  today={today}
+                  onToggle={() => onChange(toggleTask(tasks, t.id))}
+                  onEdit={() => onEdit(t.id)}
+                  onDelete={() => confirmDelete(t)}
+                />
+              ))}
+            </View>
+          ))}
+        <Text style={s.small}>
+          點方框標示完成，點內容可以修改，長按可以刪除。未上傳的待辦預設存在手機，可逐筆同步，刪除 App
+          將移除本機資料。前一天晚上 8 點和當天早上 7:30 會提醒；通知不顯示事項名稱。
+        </Text>
+      </ScrollView>
+      {(["family", "chat", "account"] as const).map((id) => (
+        <ScrollView
+          key={id}
+          style={pageStyle(id)}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+          contentContainerStyle={s.body}
+        >
+          <Text style={s.title}>{tabs[id]}</Text>
+          {id === "account" ? (
+            <>
+              {panel(id)}
+              {member.state === "guest" && <Text style={s.small}>訪客清單 · 此裝置共用，登入後將切換至個人清單。</Text>}
+              {member.state === "offline" && <Text style={s.small}>目前使用本機資料，連線後請重新驗證。</Text>}
+              {member.state === "connected" && legacy > 0 && (
+                <Pressable disabled={member.busy} accessibilityRole="button" onPress={claim}>
+                  <Text style={s.p}>移入舊版手機清單（{legacy} 筆）</Text>
+                </Pressable>
+              )}
+              {member.state === "connected" && legacy < 0 && <Text style={s.small}>舊清單無法讀取，已保留原始檔。</Text>}
+            </>
+          ) : member.state === "connected" ? (
+            panel(id)
+          ) : (
+            <View style={s.card}>
+              <Text style={s.p}>
+                {id === "family" ? "與家人共同安排待辦、分配負責人。" : "查詢雲端待辦，將對話中的建議加入手機清單。"}
+              </Text>
+              <Pressable accessibilityRole="button" style={s.primary} onPress={account}>
+                <Text style={s.primaryText}>{member.state === "guest" ? "前往登入" : "重新驗證會員"}</Text>
+              </Pressable>
+            </View>
+          )}
+        </ScrollView>
+      ))}
+      <AppTabs active={tab} select={select} />
+    </>
   );
 }
 
