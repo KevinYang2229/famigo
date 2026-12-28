@@ -1,5 +1,5 @@
 /**
- * D-14 自用版：待辦只存在這支手機（App 私有空間），不上傳。這裡是純函式，方便測試；讀寫檔案在 storage.ts。
+ * D-14 自用版：本機清單存在手機，會員另可逐筆同步。這裡是純函式，方便測試；讀寫檔案在 storage.ts。
  */
 import { toTask, type Draft, type Task } from "@famigo/core/src/review";
 

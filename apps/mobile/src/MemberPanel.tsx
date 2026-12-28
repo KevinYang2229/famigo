@@ -1,0 +1,256 @@
+import { SyncPanel } from "./SyncPanel";
+import { FamilyChat } from "./FamilyChat";
+import type { Draft, Task } from "@famigo/core/src/review";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import * as SecureStore from "expo-secure-store";
+import { createMemberAuth } from "./memberAuth";
+import { checkMembership, origin, platformOrigin, type Membership } from "./platform";
+
+const platform = platformOrigin(process.env.EXPO_PUBLIC_FAMIGO_PLATFORM_URL);
+const project = origin(process.env.EXPO_PUBLIC_FAMIGO_SUPABASE_URL);
+const key = process.env.EXPO_PUBLIC_FAMIGO_SUPABASE_KEY;
+const storage = {
+  getItem: (k: string) => SecureStore.getItemAsync(k),
+  setItem: (k: string, v: string) => SecureStore.setItemAsync(k, v),
+  removeItem: (k: string) => SecureStore.deleteItemAsync(k),
+};
+const auth = platform ? createMemberAuth(project, key, storage) : null;
+const labels = {
+  guest: "尚未登入",
+  connected: "已連線",
+  expired: "登入已過期",
+  suspended: "帳號已停權",
+  offline: "暫時無法驗證",
+};
+
+export function MemberPanel({
+  onAdd,
+  tasks,
+  onChange,
+}: {
+  tasks: Task[];
+  onChange: (tasks: Task[]) => void;
+  onAdd: (draft: Draft) => void;
+}) {
+  const [account, setAccount] = useState("");
+  const [uid, setUid] = useState("");
+  const [state, setState] = useState<Membership | "guest">("guest");
+  const [expanded, setExpanded] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [sent, setSent] = useState(false);
+  const [message, setMessage] = useState("");
+  const pending = useRef(false);
+  const run = useCallback(async (action: "check" | "send" | "verify" | "logout", email = "", code = "") => {
+    if (!auth || pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setMessage("");
+    try {
+      if (action === "logout") {
+        const { error } = await auth.signOut({ scope: "local" });
+        if (error) throw error;
+        setState("guest");
+        setEmail("");
+        setCode("");
+        setSent(false);
+        return;
+      }
+      if (action === "send") {
+        const { error } = await auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: false } });
+        if (error) {
+          setMessage("無法寄送，請確認會員信箱或稍後再試。");
+          return;
+        }
+        setSent(true);
+        setCode("");
+        return;
+      }
+      if (action === "verify") {
+        const { data, error } = await auth.verifyOtp({ email: email.trim(), token: code.trim(), type: "email" });
+        if (error || !data.session) {
+          setMessage("驗證碼無效或已過期，請重新確認。");
+          return;
+        }
+        setSent(false);
+        setCode("");
+        setEmail("");
+      }
+      const { data, error } = await auth.getSession();
+      if (error) {
+        setState("offline");
+        return;
+      }
+      if (!data.session) {
+        setState("guest");
+        return;
+      }
+      const result = await checkMembership(platform, data.session.access_token, data.session.user.id);
+      setAccount(data.session.user.email || data.session.user.id);
+      setUid(data.session.user.id);
+      setState(result);
+    } catch {
+      if (action === "check" || action === "verify") setState("offline");
+      setMessage(action === "logout" ? "登出未完成，請確認網路後重試。" : "暫時無法連線，請稍後再試。");
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (!auth) return;
+    let mounted = true;
+    void auth.initialize().then(() => {
+      if (mounted) void run("check");
+    });
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "active") void run("check");
+    });
+    return () => {
+      mounted = false;
+      sub.remove();
+    };
+  }, [run]);
+  if (!auth) return null;
+  return (
+    <View style={s.card}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        style={s.row}
+        onPress={() => setExpanded(!expanded)}
+      >
+        <Text style={s.title}>Famigo 會員</Text>
+        <Text style={s.badge}>
+          {busy ? "處理中…" : labels[state]} {expanded ? "−" : "＋"}
+        </Text>
+      </Pressable>
+      {expanded && (
+        <>
+          <Text style={s.note}>待辦仍保存在這支手機，登入不會同步資料，登出也不會清除待辦。整理通知仍需邀請碼。</Text>
+          {state === "guest" ? (
+            <>
+              <TextInput
+                accessibilityLabel="會員信箱"
+                placeholder="已註冊的電子郵件"
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="email-address"
+                value={email}
+                editable={!sent && !busy}
+                onChangeText={setEmail}
+                style={s.input}
+              />
+              {sent && (
+                <>
+                  <Text style={s.note}>請輸入信件中的一次性驗證碼。</Text>
+                  <TextInput
+                    accessibilityLabel="登入驗證碼"
+                    placeholder="驗證碼"
+                    keyboardType="number-pad"
+                    autoComplete="one-time-code"
+                    value={code}
+                    editable={!busy}
+                    onChangeText={setCode}
+                    style={s.input}
+                  />
+                </>
+              )}
+              <View style={s.actions}>
+                <Action
+                  disabled={busy || !(sent ? code : email).trim()}
+                  label={sent ? "驗證登入" : "寄送登入驗證碼"}
+                  onPress={() => void run(sent ? "verify" : "send", email, code)}
+                />
+                {sent && (
+                  <Action
+                    disabled={busy}
+                    label="重新寄送或變更信箱"
+                    onPress={() => {
+                      setSent(false);
+                      setCode("");
+                      setMessage("");
+                    }}
+                  />
+                )}
+              </View>
+            </>
+          ) : (
+            <>
+              {state === "suspended" && <Text style={s.note}>請聯絡站台管理員。</Text>}
+              {state === "expired" && <Text style={s.note}>請登出後重新登入。</Text>}
+              <View style={s.actions}>
+                <Action disabled={busy} label="重新驗證" onPress={() => void run("check")} />
+                <Action disabled={busy} label="登出" onPress={() => void run("logout")} />
+              </View>
+            </>
+          )}
+          {!!message && (
+            <Text accessibilityRole="alert" style={s.note}>
+              {message}
+            </Text>
+          )}
+        </>
+      )}
+      {state === "connected" && uid && (
+        <SyncPanel
+          key={"sync" + uid}
+          uid={uid}
+          account={account}
+          auth={auth}
+          base={platform}
+          tasks={tasks}
+          onChange={onChange}
+          disabled={busy}
+        />
+      )}
+      {state === "connected" && uid && (
+        <FamilyChat key={uid} uid={uid} auth={auth} base={platform} disabled={busy} onAdd={onAdd} />
+      )}
+    </View>
+  );
+}
+const s = StyleSheet.create({
+  card: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: "#D9DED8",
+    backgroundColor: "white",
+    borderRadius: 16,
+    gap: 10,
+  },
+  row: {
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  title: { fontWeight: "700", fontSize: 16, color: "#172B29" },
+  badge: {
+    fontWeight: "600",
+    color: "#176B60",
+    backgroundColor: "#E4F4EE",
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  input: { minHeight: 48, borderRadius: 12, padding: 12, borderWidth: 1, borderColor: "#D9DED8", color: "#172B29" },
+  note: { fontSize: 14, lineHeight: 22, color: "#4A5C59" },
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  button: { backgroundColor: "#176B60", borderRadius: 12, minHeight: 44, paddingHorizontal: 12, justifyContent: "center" },
+  action: { color: "white", fontWeight: "600" },
+  dim: { opacity: 0.55 },
+});
+
+function Action({ label, onPress, disabled }: { label: string; onPress: () => void; disabled: boolean }) {
+  return (
+    <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[s.button, disabled && s.dim]}>
+      <Text style={s.action}>{label}</Text>
+    </Pressable>
+  );
+}

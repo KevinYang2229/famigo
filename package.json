@@ -4,6 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@10.33.0",
   "scripts": {
+    "ios": "pnpm --filter @famigo/mobile run ios",
     "test": "vitest run && pnpm --filter @famigo/web test",
     "web:dev": "pnpm --filter @famigo/web dev",
     "web:build": "pnpm --filter @famigo/web build",

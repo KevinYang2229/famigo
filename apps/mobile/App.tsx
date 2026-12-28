@@ -1,8 +1,9 @@
 /**
  * Famigo 自用版（D-14，docs/poc/B-share-poc-plan.md）：
- * 待辦清單 → 整理新通知（分享進來／拍照／選照片／貼文字）→ 家長確認 → 存成待辦（只存在這支手機）。
+ * 待辦清單 → 整理新通知（分享進來／拍照／選照片／貼文字）→ 家長確認 → 存成待辦（預設存在手機，可逐筆同步）。
  * 沿用網頁版 PoC 服務（邀請碼、同意版本、每日上限）；原文與照片不保存。
  */
+import { MemberPanel } from "./src/MemberPanel";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Image, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
@@ -131,6 +132,7 @@ function TaskScreen({ tasks, onNew, onEdit, onChange }: { tasks: Task[]; onNew: 
         <Text style={s.brand}>Famigo</Text>
         <Text style={s.small}>今天 {formatDate(today, today)}</Text>
       </View>
+      <MemberPanel tasks={tasks} onChange={onChange} onAdd={(draft) => onChange(addFromDrafts(tasks, [draft]))} />
       <Pressable accessibilityRole="button" onPress={onNew} style={({ pressed }) => [s.primary, pressed && { opacity: 0.85 }]}>
         <Text style={s.primaryText}>整理新通知</Text>
       </Pressable>
@@ -145,7 +147,7 @@ function TaskScreen({ tasks, onNew, onEdit, onChange }: { tasks: Task[]; onNew: 
             ))}
           </View>
         ))}
-      <Text style={s.small}>點方框標示完成，點內容可以修改，長按可以刪除。待辦只存在這支手機，刪除 App 就會一起刪除。前一天晚上 8 點和當天早上 7:30 會提醒；通知不顯示事項名稱。</Text>
+      <Text style={s.small}>點方框標示完成，點內容可以修改，長按可以刪除。未上傳的待辦預設存在手機，可逐筆同步，刪除 App 將移除本機資料。前一天晚上 8 點和當天早上 7:30 會提醒；通知不顯示事項名稱。</Text>
     </ScrollView>
   );
 }
