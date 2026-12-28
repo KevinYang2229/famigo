@@ -1,3 +1,4 @@
+import { SharedPanel } from "./SharedPanel";
 import { AutoUpload } from "./AutoUpload";
 import { SyncPanel } from "./SyncPanel";
 import { FamilyChat } from "./FamilyChat";
@@ -301,6 +302,9 @@ export function MemberPanel({
           onChange={onChange}
           disabled={busy}
         />
+      )}
+      {!locked && state === "connected" && uid && member.verified === uid && (
+        <SharedPanel key={"shared" + uid} uid={uid} auth={auth} base={platform} disabled={busy} />
       )}
       {!locked && state === "connected" && uid && member.verified === uid && (
         <FamilyChat key={uid} uid={uid} auth={auth} base={platform} disabled={busy} onAdd={onAdd} />
