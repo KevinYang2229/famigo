@@ -70,3 +70,28 @@ it("拒絕跨家庭指派及不存在的日期", async () => {
     await expect(sharedRequest(...args, family, bad, request)).rejects.toThrow();
   expect(request).not.toHaveBeenCalled();
 });
+it("重新編輯保留原負責人和完成狀態，拒絕不同項目", async () => {
+  const original = { ...task, done: true };
+  const change = { action: "edit", original, title: "修改", date: "", assignee: "keep" } as const;
+  const row = { ...original, title: "修改" };
+  const request = vi.fn(async (_url: unknown, _opts?: RequestInit) => Response.json({ uid, family, action: "edit", row }));
+  await expect(sharedRequest(...args, family, change, request)).resolves.toEqual([row]);
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({ uid, family, ...change });
+  for (const bad of [
+    { ...row, id: uid },
+    { ...row, owner: "" },
+    { ...row, done: false },
+  ])
+    await expect(
+      sharedRequest(...args, family, change, async () => Response.json({ uid, family, action: "edit", row: bad })),
+    ).rejects.toThrow();
+});
+it("刪除需核對原始資料，衝突不重送", async () => {
+  const change = { action: "delete", original: task } as const;
+  const request = vi.fn(async () => new Response(null, { status: 409 }));
+  await expect(sharedRequest(...args, family, change, request)).rejects.toThrow("待辦已變動");
+  expect(request).toHaveBeenCalledTimes(1);
+  await expect(
+    sharedRequest(...args, family, change, async () => Response.json({ uid, family, action: "delete", row: task })),
+  ).resolves.toEqual([task]);
+});

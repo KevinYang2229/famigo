@@ -1,3 +1,4 @@
+import type { CloudTask } from "./taskSync";
 import { useState } from "react";
 import { View, Text, TextInput, Pressable, StyleSheet } from "react-native";
 import type { NewShared, Directory } from "./sharedTasks";
@@ -8,30 +9,82 @@ export function SharedCreate({
   directory,
   disabled,
   save,
+  original,
 }: {
   uid: string;
   family: string;
   directory: Directory;
   disabled: boolean;
+  original?: CloudTask;
   save: (draft: NewShared) => Promise<boolean | undefined>;
 }) {
   const [open, setOpen] = useState(false);
-  const [title, setTitle] = useState("");
-  const [date, setDate] = useState("");
-  const [assignee, select] = useState<string | null>(null);
+  const [title, setTitle] = useState(original?.title ?? "");
+  const [date, setDate] = useState(original?.date ?? "");
+  const [assignee, select] = useState<string | null>(original ? "keep" : null);
+  const [deleting, setDeleting] = useState(false);
   const own = uid === family;
   const label = own ? "我的家庭" : "家庭 " + family.slice(-6);
   const choices = [
+    ...(original ? [{ id: "keep", label: "保留：" + (original.owner || "未指派") }] : []),
     { id: null, label: "未指派" },
     { id: uid, label: own ? "我（家庭管理者）" : "我" },
     ...(own ? (directory.memberDetails ?? []) : []).map((m) => ({ id: m.id, label: m.nickname + " · " + m.id.slice(-6) })),
   ];
   function close() {
     setOpen(false);
-    setTitle("");
-    setDate("");
-    select(null);
+    setDeleting(false);
+    setTitle(original?.title ?? "");
+    setDate(original?.date ?? "");
+    select(original ? "keep" : null);
   }
+  if (original && deleting)
+    return (
+      <View style={s.card}>
+        <Text style={s.label}>
+          從{label}刪除「{original.title}」？
+        </Text>
+        <Text style={s.note}>所有成員都會失去這筆雲端待辦，刪除後無法復原。</Text>
+        <View style={s.wrap}>
+          <Pressable disabled={disabled} accessibilityRole="button" style={s.chip} onPress={close}>
+            <Text style={s.label}>取消</Text>
+          </Pressable>
+          <Pressable
+            disabled={disabled}
+            accessibilityRole="button"
+            style={s.chip}
+            onPress={async () => {
+              if (await save({ action: "delete", original })) close();
+            }}
+          >
+            <Text style={s.danger}>確認刪除</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  if (original && !open)
+    return (
+      <View style={s.wrap}>
+        <Pressable
+          disabled={disabled}
+          accessibilityRole="button"
+          accessibilityLabel={"編輯 " + original.title}
+          style={s.chip}
+          onPress={() => setOpen(true)}
+        >
+          <Text style={s.label}>編輯</Text>
+        </Pressable>
+        <Pressable
+          disabled={disabled}
+          accessibilityRole="button"
+          accessibilityLabel={"刪除 " + original.title}
+          style={s.chip}
+          onPress={() => setDeleting(true)}
+        >
+          <Text style={s.danger}>刪除</Text>
+        </Pressable>
+      </View>
+    );
   if (!open)
     return (
       <Pressable disabled={disabled} accessibilityRole="button" style={s.primary} onPress={() => setOpen(true)}>
@@ -40,7 +93,10 @@ export function SharedCreate({
     );
   return (
     <View style={s.card}>
-      <Text style={s.label}>新增至{label}</Text>
+      <Text style={s.label}>
+        {original ? "編輯 · " : "新增至"}
+        {label}
+      </Text>
       <TextInput
         editable={!disabled}
         style={s.input}
@@ -84,16 +140,18 @@ export function SharedCreate({
           disabled={disabled || !title.trim()}
           style={[s.primary, (disabled || !title.trim()) && { opacity: 0.5 }]}
           onPress={async () => {
-            if (await save({ action: "create", title: title.trim(), date: date.trim(), assignee })) close();
+            const details = { title: title.trim(), date: date.trim(), assignee };
+            if (await save(original ? { action: "edit", original, ...details } : { action: "create", ...details })) close();
           }}
         >
-          <Text style={s.white}>確認新增</Text>
+          <Text style={s.white}>{original ? "儲存修改" : "確認新增"}</Text>
         </Pressable>
       </View>
     </View>
   );
 }
 const s = StyleSheet.create({
+  danger: { color: "#A03930", fontWeight: "600", fontSize: 16 },
   wrap: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
   card: { padding: 14, borderRadius: 16, backgroundColor: "#F2F7F5", gap: 12 },
   primary: { padding: 12, backgroundColor: "#126554", borderRadius: 14, alignItems: "center" },

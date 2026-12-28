@@ -49,6 +49,15 @@ export function SharedPanel({
       if (c.signal.aborted) return;
       if (Array.isArray(result)) {
         if (task && "action" in task) {
+          if (task.action !== "create") {
+            setRows((prev) =>
+              task.action === "delete"
+                ? prev?.filter((r) => r.id !== result[0].id)
+                : prev?.map((r) => (r.id === result[0].id ? result[0] : r)),
+            );
+            setMessage(task.action === "delete" ? "已刪除共享待辦。" : "已更新共享待辦。");
+            return true;
+          }
           setRows((prev) => [result[0], ...(prev ?? []).filter((r) => r.id !== result[0].id)].slice(0, 100));
           setMessage("已新增共享待辦。");
           return true;
@@ -195,22 +204,34 @@ export function SharedPanel({
           )}
           {rows?.length === 0 && <Text style={s.note}>目前沒有共享待辦。</Text>}
           {rows?.map((t) => (
-            <Pressable
-              key={t.id}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: t.done, disabled: blocked }}
-              disabled={blocked}
-              onPress={() => void load(family, t)}
-              style={s.item}
-            >
-              <Text style={s.action}>{t.done ? "☑" : "☐"}</Text>
-              <View style={{ flex: 1 }}>
-                <Text style={[s.title, t.done && s.done]}>{t.title}</Text>
-                <Text style={s.note}>
-                  {t.date || "無日期"} · {t.owner || "未指派"}
-                </Text>
-              </View>
-            </Pressable>
+            <View key={t.id}>
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: t.done, disabled: blocked }}
+                disabled={blocked}
+                onPress={() => void load(family, t)}
+                style={s.item}
+              >
+                <Text style={s.action}>{t.done ? "☑" : "☐"}</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={[s.title, t.done && s.done]}>{t.title}</Text>
+                  <Text style={s.note}>
+                    {t.date || "無日期"} · {t.owner || "未指派"}
+                  </Text>
+                </View>
+              </Pressable>
+              {directory && (
+                <SharedCreate
+                  key={JSON.stringify(t)}
+                  original={t}
+                  family={family}
+                  uid={uid}
+                  directory={directory}
+                  disabled={blocked}
+                  save={(draft) => load(family, draft)}
+                />
+              )}
+            </View>
           ))}
           {busy ? (
             <Text style={s.note}>處理中…</Text>
