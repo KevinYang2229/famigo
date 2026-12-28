@@ -10,7 +10,7 @@ type Props = {
   auth: InstanceType<typeof AuthClient>;
   base: string;
   tasks: Task[];
-  onChange: (tasks: Task[]) => void;
+  onChange: (tasks: Task[]) => boolean;
   disabled: boolean;
 };
 export function SyncPanel({ uid, account, auth, base, tasks, onChange, disabled }: Props) {
@@ -124,7 +124,7 @@ export function SyncPanel({ uid, account, auth, base, tasks, onChange, disabled 
                       disabled={locked}
                       accessibilityRole="button"
                       onPress={() => {
-                        onChange(applyCloud(tasks, d.remote!));
+                        if (!onChange(applyCloud(tasks, d.remote!))) return;
                         setMessage("已更新手機待辦。");
                       }}
                     >

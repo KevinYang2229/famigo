@@ -22,7 +22,7 @@ export function FamilyChat({
   auth: InstanceType<typeof AuthClient>;
   uid: string;
   base: string;
-  onAdd: (draft: Draft) => void;
+  onAdd: (draft: Draft) => boolean;
   disabled: boolean;
 }) {
   const [input, setInput] = useState("");
@@ -80,7 +80,8 @@ export function FamilyChat({
       {open && (
         <>
           <Text style={s.note}>
-            只查詢本人空間最新 100 筆雲端待辦。手機待辦請先透過「待辦同步」上傳。送出會提供問題與最近 6 輪對話給 AI，並使用提問額度。離開待辦頁會清除對話。
+            只查詢本人空間最新 100 筆雲端待辦。未上傳的待辦可透過「待辦同步」上傳。送出會提供問題與最近 6 輪對話給
+            AI，並使用提問額度。離開待辦頁會清除對話。
           </Text>
           {history.map((turn, i) => (
             <View key={i} style={s.group}>
@@ -95,7 +96,7 @@ export function FamilyChat({
               {message}
             </Text>
           )}
-          {!!drafts.length && <Text style={s.note}>請核對後逐筆加入手機清單。負責人僅供參考，不會指派或同步到雲端。</Text>}
+          {!!drafts.length && <Text style={s.note}>請核對後逐筆加入手機清單。負責人僅供參考。啟用自動上傳後，確認加入的待辦也會上傳。</Text>}
           {drafts.map((d, i) => (
             <View key={i} style={s.draft}>
               <Text style={s.heading}>{d.title}</Text>
@@ -110,7 +111,7 @@ export function FamilyChat({
                   accessibilityRole="button"
                   disabled={disabled}
                   onPress={() => {
-                    onAdd(localDraft(d));
+                    if (!onAdd(localDraft(d))) return;
                     setDrafts(drafts.filter((x) => x !== d));
                     setMessage("已加入手機待辦。");
                   }}

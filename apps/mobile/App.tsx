@@ -3,10 +3,22 @@
  * 待辦清單 → 整理新通知（分享進來／拍照／選照片／貼文字）→ 家長確認 → 存成待辦（預設存在手機，可逐筆同步）。
  * 沿用網頁版 PoC 服務（邀請碼、同意版本、每日上限）；原文與照片不保存。
  */
-import { MemberPanel } from "./src/MemberPanel";
+import { MemberPanel, useMembership } from "./src/MemberPanel";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Image, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  Linking,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import * as SecureStore from "expo-secure-store";
 import * as ImagePicker from "expo-image-picker";
@@ -19,12 +31,20 @@ import { preparePhoto } from "./src/photo";
 import { usePendingShare } from "./src/usePendingShare";
 import { addFromDrafts, editTask, removeTask, toggleTask, updateDraft } from "./src/taskStore";
 import { rescheduleReminders } from "./src/notify";
-import { loadTasks, saveTasks } from "./src/storage";
+import { workspace, workspaceKeys, type Scope } from "./src/workspace";
+import { loadTasks, saveTasks, legacyCount, importLegacy } from "./src/storage";
 
 const ENDPOINT = "https://famigo-demo.vercel.app/api/poc/extract";
-const K_INVITE = "famigo.invite";
-const K_CONSENT = "famigo.consent";
-const C = { brand: "#176B60", bg: "#F7F8F5", ink: "#172B29", soft: "#4A5C59", line: "#D9DED8", warn: "#B45309", warnBg: "#FEF3E2" };
+type Member = ReturnType<typeof useMembership>;
+const C = {
+  brand: "#176B60",
+  bg: "#F7F8F5",
+  ink: "#172B29",
+  soft: "#4A5C59",
+  line: "#D9DED8",
+  warn: "#B45309",
+  warnBg: "#FEF3E2",
+};
 
 type Source = Exclude<ShareClass, { kind: "unsupported" }>;
 type Screen = { k: "list" } | { k: "new" } | { k: "review"; data: PocResult; drafts: Draft[] } | { k: "edit"; id: string };
@@ -38,33 +58,101 @@ export default function App() {
 }
 
 function Main() {
-  const { share, clear: clearShare } = usePendingShare();
-  const [tasks, setTasks] = useState<Task[]>(() => loadTasks());
+  const member = useMembership();
+  const scope = workspace(member.state, member.uid, member.verified, member.ready);
+  useEffect(() => {
+    if (!scope) void rescheduleReminders([]).catch(() => undefined);
+  }, [scope]);
+  if (!member.ready)
+    return (
+      <SafeAreaView style={s.page}>
+        <ActivityIndicator accessibilityLabel="確認登入中" />
+      </SafeAreaView>
+    );
+  if (!scope) return <Locked member={member} />;
+  return <Workspace key={scope} member={member} scope={scope} />;
+}
+
+function Locked({ member }: { member: Member }) {
+  return (
+    <SafeAreaView style={s.page}>
+      <View style={s.body}>
+        <Text style={s.title}>待辦已鎖定</Text>
+        <Text style={s.p}>請展開會員面板重新驗證，或登出使用訪客清單。</Text>
+        <MemberPanel member={member} tasks={[]} onChange={() => false} onAdd={() => false} />
+      </View>
+    </SafeAreaView>
+  );
+}
+
+function Workspace({ member, scope }: { member: Member; scope: Scope }) {
+  const [tasks, setTasks] = useState(() => loadTasks(scope));
+  const [legacy, setLegacy] = useState(() => (scope === "guest" ? 0 : legacyCount()));
   const [screen, setScreen] = useState<Screen>({ k: "list" });
   const [source, setSource] = useState<Source | null>(null);
-
-  // 分享進來的內容 → 直接到「整理新通知」
-  useEffect(() => {
-    if (!share) return;
+  const alive = useRef(true);
+  const clearShare = usePendingShare((share) => {
     const c = classifyShare(share);
     if (c.kind === "unsupported") {
       Alert.alert(c.reason === "empty" ? "分享的內容是空的" : "目前只能分享文字或照片");
-      clearShare();
-      return;
+      return false;
     }
     setSource(c);
     setScreen({ k: "new" });
-  }, [share]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const commit = (next: Task[]) => {
-    setTasks(next);
-    void saveTasks(next);
-    void rescheduleReminders(next).catch(() => undefined);
-  };
-  // 開 App 時依現有待辦重排一次提醒（例如重裝後）
+    return true;
+  });
   useEffect(() => {
-    if (tasks.length) void rescheduleReminders(tasks).catch(() => undefined);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    void rescheduleReminders(tasks ?? []).catch(() => undefined);
+  }, [tasks]);
+  if (!tasks)
+    return (
+      <SafeAreaView style={s.page}>
+        <View style={s.body}>
+          <Text style={s.p}>無法讀取待辦，已保留原檔。請重試或切換帳號。</Text>
+          <Pressable accessibilityRole="button" onPress={() => setTasks(loadTasks(scope))}>
+            <Text style={s.brand}>重試</Text>
+          </Pressable>
+          <MemberPanel member={member} locked tasks={[]} onChange={() => false} onAdd={() => false} />
+        </View>
+      </SafeAreaView>
+    );
+  const commit = (next: Task[], change: "local" | "download" = "local") => {
+    if (!alive.current) return false;
+    try {
+      saveTasks(scope, next, change);
+      setTasks(next);
+      return true;
+    } catch {
+      Alert.alert("手機儲存失敗", "請檢查剩餘空間後重試。");
+      return false;
+    }
+  };
+  const claim = () =>
+    Alert.alert(
+      "移入舊版待辦？",
+      `將這支手機上未分帳號的 ${legacy} 筆待辦移到 ${member.account}。請確認全部屬於你。其他帳號將無法再移入，不會自動上傳。`,
+      [
+        { text: "取消", style: "cancel" },
+        {
+          text: "確認移入",
+          onPress: () => {
+            if (!alive.current) return;
+            try {
+              setTasks(importLegacy(scope));
+              setLegacy(0);
+            } catch {
+              Alert.alert("無法移入", "請檢查原始清單或儲存空間。");
+            }
+          },
+        },
+      ],
+    );
   const done = () => {
     clearShare();
     setSource(null);
@@ -74,23 +162,39 @@ function Main() {
   return (
     <SafeAreaView style={s.page}>
       <StatusBar style="dark" />
-      {screen.k === "list" && <TaskScreen tasks={tasks} onNew={() => setScreen({ k: "new" })} onEdit={(id) => setScreen({ k: "edit", id })} onChange={commit} />}
+      {screen.k === "list" && (
+        <TaskScreen
+          member={member}
+          legacy={legacy}
+          claim={claim}
+          tasks={tasks}
+          onNew={() => setScreen({ k: "new" })}
+          onEdit={(id) => setScreen({ k: "edit", id })}
+          onChange={commit}
+        />
+      )}
       {screen.k === "edit" && (
         <EditScreen
           task={tasks.find((t) => t.id === screen.id)}
           onSave={(patch) => {
-            commit(editTask(tasks, screen.id, patch));
+            if (!commit(editTask(tasks, screen.id, patch))) return;
             setScreen({ k: "list" });
           }}
           onDelete={() => {
-            commit(removeTask(tasks, screen.id));
+            if (!commit(removeTask(tasks, screen.id))) return;
             setScreen({ k: "list" });
           }}
           onCancel={() => setScreen({ k: "list" })}
         />
       )}
       {screen.k === "new" && (
-        <NewScreen source={source} setSource={setSource} onCancel={done} onResult={(data) => setScreen({ k: "review", data, drafts: draftsFrom(data.result) })} />
+        <NewScreen
+          scope={scope}
+          source={source}
+          setSource={setSource}
+          onCancel={done}
+          onResult={(data) => setScreen({ k: "review", data, drafts: draftsFrom(data.result) })}
+        />
       )}
       {screen.k === "review" && (
         <ReviewScreen
@@ -99,7 +203,7 @@ function Main() {
           setDrafts={(drafts) => setScreen({ ...screen, drafts })}
           onCancel={done}
           onCreate={() => {
-            commit(addFromDrafts(tasks, screen.drafts));
+            if (!commit(addFromDrafts(tasks, screen.drafts))) return;
             done();
           }}
         />
@@ -110,7 +214,23 @@ function Main() {
 
 /* ───────── 待辦清單 ───────── */
 
-function TaskScreen({ tasks, onNew, onEdit, onChange }: { tasks: Task[]; onNew: () => void; onEdit: (id: string) => void; onChange: (t: Task[]) => void }) {
+function TaskScreen({
+  member,
+  legacy,
+  claim,
+  tasks,
+  onNew,
+  onEdit,
+  onChange,
+}: {
+  member: Member;
+  legacy: number;
+  claim: () => void;
+  tasks: Task[];
+  onNew: () => void;
+  onEdit: (id: string) => void;
+  onChange: (t: Task[], change?: "local" | "download") => boolean;
+}) {
   const today = taipeiToday();
   const g = groupTasks(tasks, today);
   const groups: [string, Task[]][] = [
@@ -132,8 +252,25 @@ function TaskScreen({ tasks, onNew, onEdit, onChange }: { tasks: Task[]; onNew: 
         <Text style={s.brand}>Famigo</Text>
         <Text style={s.small}>今天 {formatDate(today, today)}</Text>
       </View>
-      <MemberPanel tasks={tasks} onChange={onChange} onAdd={(draft) => onChange(addFromDrafts(tasks, [draft]))} />
-      <Pressable accessibilityRole="button" onPress={onNew} style={({ pressed }) => [s.primary, pressed && { opacity: 0.85 }]}>
+      <MemberPanel
+        member={member}
+        tasks={tasks}
+        onChange={(next) => onChange(next, "download")}
+        onAdd={(draft) => onChange(addFromDrafts(tasks, [draft]))}
+      />
+      {member.state === "guest" && <Text style={s.small}>訪客清單 · 此裝置共用，登入後將切換至個人清單。</Text>}
+      {member.state === "offline" && <Text style={s.small}>目前使用本機資料，連線後請重新驗證。</Text>}
+      {member.state === "connected" && legacy > 0 && (
+        <Pressable disabled={member.busy} accessibilityRole="button" onPress={claim}>
+          <Text style={s.p}>移入舊版手機清單（{legacy} 筆）</Text>
+        </Pressable>
+      )}
+      {member.state === "connected" && legacy < 0 && <Text style={s.small}>舊清單無法讀取，已保留原始檔。</Text>}
+      <Pressable
+        accessibilityRole="button"
+        onPress={onNew}
+        style={({ pressed }) => [s.primary, pressed && { opacity: 0.85 }]}
+      >
         <Text style={s.primaryText}>整理新通知</Text>
       </Pressable>
       {tasks.length === 0 && <Text style={s.p}>還沒有待辦。按「整理新通知」，或在 LINE、照片裡把通知分享給 Famigo。</Text>}
@@ -143,11 +280,21 @@ function TaskScreen({ tasks, onNew, onEdit, onChange }: { tasks: Task[]; onNew: 
           <View key={name} style={{ gap: 8 }}>
             <Text style={[s.groupTitle, name === "已經過期" && { color: C.warn }]}>{name}</Text>
             {list.map((t) => (
-              <TaskRow key={t.id} t={t} today={today} onToggle={() => onChange(toggleTask(tasks, t.id))} onEdit={() => onEdit(t.id)} onDelete={() => confirmDelete(t)} />
+              <TaskRow
+                key={t.id}
+                t={t}
+                today={today}
+                onToggle={() => onChange(toggleTask(tasks, t.id))}
+                onEdit={() => onEdit(t.id)}
+                onDelete={() => confirmDelete(t)}
+              />
             ))}
           </View>
         ))}
-      <Text style={s.small}>點方框標示完成，點內容可以修改，長按可以刪除。未上傳的待辦預設存在手機，可逐筆同步，刪除 App 將移除本機資料。前一天晚上 8 點和當天早上 7:30 會提醒；通知不顯示事項名稱。</Text>
+      <Text style={s.small}>
+        點方框標示完成，點內容可以修改，長按可以刪除。未上傳的待辦預設存在手機，可逐筆同步，刪除 App
+        將移除本機資料。前一天晚上 8 點和當天早上 7:30 會提醒；通知不顯示事項名稱。
+      </Text>
     </ScrollView>
   );
 }
@@ -248,11 +395,12 @@ function EditScreen({
 /* ───────── 整理新通知 ───────── */
 
 function NewScreen({
-  source,
+  scope,source,
   setSource,
   onCancel,
   onResult,
 }: {
+  scope:Scope;
   source: Source | null;
   setSource: (s: Source | null) => void;
   onCancel: () => void;
@@ -260,6 +408,7 @@ function NewScreen({
 }) {
   const [text, setText] = useState("");
   const [invite, setInvite] = useState("");
+  const {invite:K_INVITE,consent:K_CONSENT}=workspaceKeys(scope);
   const [savedInvite, setSavedInvite] = useState<string | null>(null);
   const [consented, setConsented] = useState(false);
   const [consentSaved, setConsentSaved] = useState(false);
@@ -274,7 +423,7 @@ function NewScreen({
         setConsented(true);
       }
     })();
-  }, []);
+  }, [K_INVITE,K_CONSENT]);
 
   const pick = async (camera: boolean) => {
     const perm = camera ? await ImagePicker.requestCameraPermissionsAsync() : { granted: true };

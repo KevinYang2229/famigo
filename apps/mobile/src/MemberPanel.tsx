@@ -1,3 +1,4 @@
+import { AutoUpload } from "./AutoUpload";
 import { SyncPanel } from "./SyncPanel";
 import { FamilyChat } from "./FamilyChat";
 import type { Draft, Task } from "@famigo/core/src/review";
@@ -24,27 +25,23 @@ const labels = {
   offline: "暫時無法驗證",
 };
 
-export function MemberPanel({
-  onAdd,
-  tasks,
-  onChange,
-}: {
-  tasks: Task[];
-  onChange: (tasks: Task[]) => void;
-  onAdd: (draft: Draft) => void;
-}) {
+export function useMembership() {
+  const [ready, setReady] = useState(!auth);
+  const [verified, setVerified] = useState("");
   const [account, setAccount] = useState("");
   const [uid, setUid] = useState("");
   const [state, setState] = useState<Membership | "guest">("guest");
   const [expanded, setExpanded] = useState(false);
-  const [busy, setBusy] = useState(true);
+  const [busy, setBusy] = useState(!!auth);
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
   const [message, setMessage] = useState("");
   const pending = useRef(false);
+  const epoch = useRef(0);
   const run = useCallback(async (action: "check" | "send" | "verify" | "logout", email = "", code = "") => {
     if (!auth || pending.current) return;
+    const ticket = epoch.current;
     pending.current = true;
     setBusy(true);
     setMessage("");
@@ -52,6 +49,9 @@ export function MemberPanel({
       if (action === "logout") {
         const { error } = await auth.signOut({ scope: "local" });
         if (error) throw error;
+        setVerified("");
+        setUid("");
+        setAccount("");
         setState("guest");
         setEmail("");
         setCode("");
@@ -84,12 +84,18 @@ export function MemberPanel({
         return;
       }
       if (!data.session) {
+        setVerified("");
+        setUid("");
+        setAccount("");
         setState("guest");
         return;
       }
       const result = await checkMembership(platform, data.session.access_token, data.session.user.id);
+      if (ticket !== epoch.current) return;
       setAccount(data.session.user.email || data.session.user.id);
       setUid(data.session.user.id);
+      if (result === "connected") setVerified(data.session.user.id);
+      else if (result !== "offline") setVerified("");
       setState(result);
     } catch {
       if (action === "check" || action === "verify") setState("offline");
@@ -97,22 +103,99 @@ export function MemberPanel({
     } finally {
       pending.current = false;
       setBusy(false);
+      setReady(true);
     }
   }, []);
   useEffect(() => {
     if (!auth) return;
     let mounted = true;
-    void auth.initialize().then(() => {
-      if (mounted) void run("check");
+    void auth
+      .initialize()
+      .then(() => {
+        if (mounted) void run("check");
+      })
+      .catch(() => {
+        if (mounted) {
+          setState("offline");
+          setReady(true);
+          setBusy(false);
+        }
+      });
+    const {
+      data: { subscription },
+    } = auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT") {
+        epoch.current++;
+        setVerified("");
+        setUid("");
+        setAccount("");
+        setState("guest");
+        setEmail("");
+        setCode("");
+        setSent(false);
+        setExpanded(false);
+      }
     });
     const sub = AppState.addEventListener("change", (next) => {
       if (next === "active") void run("check");
     });
     return () => {
       mounted = false;
+      subscription.unsubscribe();
       sub.remove();
     };
   }, [run]);
+  return {
+    ready,
+    verified,
+    account,
+    uid,
+    state,
+    expanded,
+    setExpanded,
+    busy,
+    email,
+    setEmail,
+    code,
+    setCode,
+    sent,
+    setSent,
+    message,
+    setMessage,
+    run,
+  };
+}
+
+export function MemberPanel({
+  member,
+  locked = false,
+  onAdd,
+  tasks,
+  onChange,
+}: {
+  locked?: boolean;
+  member: ReturnType<typeof useMembership>;
+  tasks: Task[];
+  onChange: (tasks: Task[]) => boolean;
+  onAdd: (draft: Draft) => boolean;
+}) {
+  const {
+    account,
+    uid,
+    state,
+    expanded,
+    setExpanded,
+    busy,
+    email,
+    setEmail,
+    code,
+    setCode,
+    sent,
+    setSent,
+    message,
+    setMessage,
+    run,
+  } = member;
   if (!auth) return null;
   return (
     <View style={s.card}>
@@ -127,9 +210,10 @@ export function MemberPanel({
           {busy ? "處理中…" : labels[state]} {expanded ? "−" : "＋"}
         </Text>
       </Pressable>
+      {account && <Text style={s.note}>{account}</Text>}
       {expanded && (
         <>
-          <Text style={s.note}>待辦仍保存在這支手機，登入不會同步資料，登出也不會清除待辦。整理通知仍需邀請碼。</Text>
+          <Text style={s.note}>會員待辦依帳號分開保存，登出後隱藏。訪客清單由這支手機共用。整理通知仍需邀請碼。</Text>
           {state === "guest" ? (
             <>
               <TextInput
@@ -194,7 +278,19 @@ export function MemberPanel({
           )}
         </>
       )}
-      {state === "connected" && uid && (
+      {!locked && state === "connected" && uid && member.verified === uid && (
+        <AutoUpload
+          key={"auto" + uid}
+          scope={`member-${uid}`}
+          uid={uid}
+          account={account}
+          auth={auth}
+          base={platform}
+          tasks={tasks}
+          disabled={busy}
+        />
+      )}
+      {!locked && state === "connected" && uid && member.verified === uid && (
         <SyncPanel
           key={"sync" + uid}
           uid={uid}
@@ -206,7 +302,7 @@ export function MemberPanel({
           disabled={busy}
         />
       )}
-      {state === "connected" && uid && (
+      {!locked && state === "connected" && uid && member.verified === uid && (
         <FamilyChat key={uid} uid={uid} auth={auth} base={platform} disabled={busy} onAdd={onAdd} />
       )}
     </View>

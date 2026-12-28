@@ -39,6 +39,7 @@ export function uploadFields(uid: string, d: Difference) {
     : { uid, title: title.trim(), date: date || "", done };
 }
 
+export class SyncConflict extends Error {}
 export async function syncRequest(
   base: string,
   uid: string,
@@ -56,9 +57,9 @@ export async function syncRequest(
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
     body: change ? JSON.stringify(uploadFields(uid, change)) : undefined,
   });
-  if (response.status === 409) throw Error("雲端已有同名同日期待辦或狀態已變動，請重新比對。");
+  if (response.status === 409) throw new SyncConflict("雲端已有同名同日期待辦或狀態已變動，請重新比對。");
   if (response.status === 401 || response.status === 403) throw Error("請重新驗證會員身分。");
-  if (response.status === 400) throw Error("請檢查標題及日期，標題最多 500 字。");
+  if (response.status === 400 || response.status === 413) throw new SyncConflict("請檢查標題及日期，標題最多 500 字。");
   if (!response.ok) throw Error("同步未完成，請重新比對。");
   const data = await response.json();
   const rows = change ? [data?.row] : data?.rows;
