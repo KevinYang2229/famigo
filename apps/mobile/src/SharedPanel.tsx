@@ -1,3 +1,6 @@
+import { taipeiToday } from "@famigo/contracts/src/poc-client";
+import { SharedFilters } from "./SharedFilters";
+import { allTasks, sharedSummary } from "./sharedSummary";
 import { SharedCreate } from "./SharedCreate";
 import { InvitePanel } from "./InvitePanel";
 import { useEffect, useRef, useState } from "react";
@@ -21,6 +24,8 @@ export function SharedPanel({
   const [directory, setDirectory] = useState<Directory>();
   const [family, setFamily] = useState("");
   const [rows, setRows] = useState<CloudTask[]>();
+  const [filters, setFilters] = useState(allTasks);
+  const summary = rows ? sharedSummary(rows, taipeiToday(), filters) : undefined;
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const active = useRef<AbortController | null>(null);
@@ -35,6 +40,7 @@ export function SharedPanel({
     setBusy(true);
     setMessage("");
     if (!task) setRows(undefined);
+    if (id !== family) setFilters(allTasks);
     setFamily(id || "");
     if (!id) setDirectory(undefined);
     try {
@@ -203,7 +209,10 @@ export function SharedPanel({
             </Text>
           )}
           {rows?.length === 0 && <Text style={s.note}>目前沒有共享待辦。</Text>}
-          {rows?.map((t) => (
+          {!!summary?.total && (
+            <SharedFilters summary={summary} filters={filters} onChange={setFilters} disabled={blocked} />
+          )}
+          {summary?.visible.map((t) => (
             <View key={t.id}>
               <Pressable
                 accessibilityRole="checkbox"
