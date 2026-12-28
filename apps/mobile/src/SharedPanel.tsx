@@ -1,3 +1,4 @@
+import { InvitePanel } from "./InvitePanel";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View, StyleSheet } from "react-native";
 import type { AuthClient } from "@supabase/auth-js";
@@ -75,6 +76,7 @@ export function SharedPanel({
       </Pressable>
       {open && (
         <>
+          <InvitePanel uid={uid} base={base} auth={auth} disabled={blocked} onJoined={() => void load()} />
           <Text style={s.note}>勾選會直接更新家庭雲端清單。最新 100 筆，不會匯入手機。</Text>
           {directory && (
             <>
