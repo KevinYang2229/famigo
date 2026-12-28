@@ -1,5 +1,6 @@
 import { platformOrigin } from "./platform";
 import type { CloudTask } from "./taskSync";
+export type NewShared = { action: "create"; title: string; date: string; assignee: string | null };
 export type Directory = {
   members: string[];
   memberDetails?: { id: string; nickname: string }[];
@@ -13,20 +14,46 @@ export async function sharedRequest(
   token: string,
   signal: AbortSignal,
   family?: string,
-  task?: CloudTask,
+  task?: CloudTask | NewShared,
   request: typeof fetch = fetch,
 ): Promise<Directory | CloudTask[]> {
   const origin = platformOrigin(base);
   if (!origin || !token || !validId(uid) || (family !== undefined && !validId(family)) || (task && !family))
     throw Error("無法核對家庭。");
+  const draft = task && "action" in task ? task : undefined;
+  if (draft) {
+    if (!draft.title.trim() || draft.title.length > 500) throw Error("請輸入 1 至 500 字的標題。");
+    if (
+      draft.date &&
+      (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date) ||
+        !Number.isFinite(Date.parse(draft.date)) ||
+        !new Date(draft.date).toISOString().startsWith(draft.date))
+    )
+      throw Error("日期請填有效的 YYYY-MM-DD 或留空。");
+    if (draft.assignee !== null && (!validId(draft.assignee) || (family !== uid && draft.assignee !== uid)))
+      throw Error("請重新選擇負責人。");
+  }
   const res = await request(origin + "/api/families" + (family ? "/" + family + "/tasks" : ""), {
     signal,
     redirect: "error",
     method: task ? "POST" : "GET",
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-    body: task ? JSON.stringify({ uid, family, id: task.id, previous: task.done, done: !task.done }) : undefined,
+    body:
+      task && "action" in task
+        ? JSON.stringify({
+            uid,
+            family,
+            action: "create",
+            title: task.title.trim(),
+            date: task.date,
+            assignee: task.assignee,
+            done: false,
+          })
+        : task
+          ? JSON.stringify({ uid, family, id: task.id, previous: task.done, done: !task.done })
+          : undefined,
   });
-  if (res.status === 409) throw Error("待辦已變動，請重新整理。");
+  if (res.status === 409) throw Error(draft ? "待辦已存在或成員資格已變動，請重新整理。" : "待辦已變動，請重新整理。");
   if (res.status === 403) throw Error("已無權限，請重新載入家庭清單。");
   if (!res.ok) throw Error("無法確認結果，請重新整理。");
   const data = await res.json();
@@ -65,7 +92,16 @@ export async function sharedRequest(
         typeof r.date === "string" &&
         typeof r.done === "boolean",
     ) ||
-    (task && (rows[0].id !== task.id || rows[0].done === task.done))
+    (draft &&
+      (rows[0].title !== draft.title.trim() ||
+        rows[0].date !== draft.date ||
+        rows[0].done ||
+        (draft.assignee === null
+          ? rows[0].owner !== ""
+          : draft.assignee === family
+            ? rows[0].owner !== "家庭管理者"
+            : !rows[0].owner.endsWith(" · " + draft.assignee.slice(-6))))) ||
+    (task && "id" in task && (rows[0].id !== task.id || rows[0].done === task.done))
   )
     throw invalid;
   return rows;

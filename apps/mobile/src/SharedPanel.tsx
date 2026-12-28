@@ -1,8 +1,9 @@
+import { SharedCreate } from "./SharedCreate";
 import { InvitePanel } from "./InvitePanel";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View, StyleSheet } from "react-native";
 import type { AuthClient } from "@supabase/auth-js";
-import { changeMembership, type MembershipChange, sharedRequest, type Directory } from "./sharedTasks";
+import { changeMembership, type MembershipChange, type NewShared, sharedRequest, type Directory } from "./sharedTasks";
 import type { CloudTask } from "./taskSync";
 
 export function SharedPanel({
@@ -25,7 +26,7 @@ export function SharedPanel({
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
   const [confirm, setConfirm] = useState<(MembershipChange & { nickname: string }) | null>(null);
-  async function load(id?: string, task?: CloudTask, change?: MembershipChange) {
+  async function load(id?: string, task?: CloudTask | NewShared, change?: MembershipChange) {
     setConfirm(null);
     if (disabled || active.current) return;
     const c = new AbortController();
@@ -47,11 +48,16 @@ export function SharedPanel({
       const result = await sharedRequest(base, uid, data.session.access_token, c.signal, id, task);
       if (c.signal.aborted) return;
       if (Array.isArray(result)) {
+        if (task && "action" in task) {
+          setRows((prev) => [result[0], ...(prev ?? []).filter((r) => r.id !== result[0].id)].slice(0, 100));
+          setMessage("已新增共享待辦。");
+          return true;
+        }
         if (task) setRows((prev) => prev?.map((r) => (r.id === task.id ? result[0] : r)));
         else setRows(result);
       } else setDirectory(result);
     } catch (e) {
-      setRows(undefined);
+      if (!task || !("action" in task) || (e instanceof Error && e.message.includes("無權限"))) setRows(undefined);
       setMessage(e instanceof Error && /^[一-鿿]/.test(e.message) ? e.message : "無法確認結果，請重新整理。");
     } finally {
       if (c.signal.aborted) {
@@ -172,6 +178,21 @@ export function SharedPanel({
               )}
             </>
           )}
+          {family && directory && (
+            <SharedCreate
+              key={family}
+              uid={uid}
+              family={family}
+              directory={directory}
+              disabled={blocked || !rows}
+              save={(draft) => load(family, draft)}
+            />
+          )}
+          {!!message && (
+            <Text accessibilityRole="alert" style={s.note}>
+              {message}
+            </Text>
+          )}
           {rows?.length === 0 && <Text style={s.note}>目前沒有共享待辦。</Text>}
           {rows?.map((t) => (
             <Pressable
@@ -191,11 +212,6 @@ export function SharedPanel({
               </View>
             </Pressable>
           ))}
-          {!!message && (
-            <Text accessibilityRole="alert" style={s.note}>
-              {message}
-            </Text>
-          )}
           {busy ? (
             <Text style={s.note}>處理中…</Text>
           ) : (

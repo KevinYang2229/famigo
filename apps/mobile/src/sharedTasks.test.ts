@@ -49,3 +49,24 @@ it("禁止退出自己的家庭，拒絕不符的回應與重送", async () => {
   await expect(changeMembership(...args, { action: "leave", target: family }, request)).rejects.toThrow();
   expect(request).toHaveBeenCalledTimes(1);
 });
+it("共享新增綁定家庭及負責人，拒絕錯誤回應", async () => {
+  const draft = { action: "create", title: "測試", date: "", assignee: uid } as const;
+  const row = { ...task, owner: "測試 · " + uid.slice(-6) };
+  const request = vi.fn(async (_url: unknown, _opts?: RequestInit) => Response.json({ uid, family, row }));
+  await expect(sharedRequest(...args, family, draft, request)).resolves.toEqual([row]);
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({ ...draft, uid, family, done: false });
+  await expect(
+    sharedRequest(...args, family, draft, async () => Response.json({ uid, family, row: task })),
+  ).rejects.toThrow();
+});
+it("拒絕跨家庭指派及不存在的日期", async () => {
+  const draft = { action: "create", title: "測試", date: "", assignee: null } as const;
+  const request = vi.fn();
+  for (const bad of [
+    { ...draft, assignee: task.id },
+    { ...draft, date: "2027-02-29" },
+    { ...draft, title: " " },
+  ])
+    await expect(sharedRequest(...args, family, bad, request)).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+});
