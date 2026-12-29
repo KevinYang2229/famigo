@@ -21,7 +21,7 @@ import { homeSummary } from "./src/homeSummary";
 import { noticeError, type NoticeResult } from "./src/memberNotice";
 import { extractMemberNotice, MemberPanel, useMembership } from "./src/MemberPanel";
 import { StatusBar } from "expo-status-bar";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -351,10 +351,21 @@ function TaskScreen({
       { text: "刪除", style: "destructive", onPress: () => onChange(removeTask(tasks, t.id)) },
     ]);
 
-  const [chatMotion, setChatMotion] = useState<"think" | "reply">();
+  const [chatMotion, setChatMotion] = useState<"think" | "stream" | "reply">();
+  const chatView = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const followChat = useRef(false);
+  const handleChatMotion = useCallback((motion?: "think" | "stream" | "reply") => {
+    if (motion === "think") {
+      followChat.current = true;
+      requestAnimationFrame(() => {
+        if (followChat.current) chatView.current?.scrollToEnd({ animated: true });
+      });
+    } else if (!motion) followChat.current = false;
+    setChatMotion(motion);
+  }, []);
   useEffect(() => {
     if (chatMotion !== "reply") return;
-    const timer = setTimeout(() => setChatMotion(undefined), 1150);
+    const timer = setTimeout(() => {followChat.current=false;setChatMotion(undefined);}, 1150);
     return () => clearTimeout(timer);
   }, [chatMotion]);
   const [reaction, reactTo] = useState<{ mode: "wave" | "cheer"; tab: Tab }>();
@@ -369,7 +380,7 @@ function TaskScreen({
   const summary = homeSummary(tasks, today);
   const panel = (section: "home" | "family" | "chat" | "account") => (
     <MemberPanel
-      onMotion={setChatMotion}
+      onMotion={handleChatMotion}
       profile={mascot.profile}
       section={section}
       home={section === "home" ? {active:tab === "home",today} : undefined}
@@ -389,7 +400,8 @@ function TaskScreen({
       <MascotHeader
         compact={tab === "home" || tab === "chat"}
         profile={mascot.profile}
-        motion={chatMotion ?? reaction?.mode}
+        streaming={chatMotion === "stream"}
+        motion={chatMotion === "stream" ? "reply" : chatMotion ?? reaction?.mode}
         offline={member.state === "offline"}
         onPress={() => {
           reactTo({ mode: "wave", tab });
@@ -521,6 +533,11 @@ function TaskScreen({
       {(["family", "chat", "account"] as const).map((id) => (
         <ScrollView
           key={id}
+          ref={id === "chat" ? chatView : undefined}
+          onScrollBeginDrag={id === "chat" ? () => {followChat.current=false;} : undefined}
+          onContentSizeChange={id === "chat" ? () => {
+            if (followChat.current && tab === "chat") chatView.current?.scrollToEnd({ animated: false });
+          } : undefined}
           style={pageStyle(id)}
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets

@@ -7,12 +7,14 @@ import type { Motion } from "./owlMotion";
 
 export function MascotHeader({
   compact,
+  streaming,
   profile,
   motion,
   offline,
   onPress,
 }: {
   compact: boolean;
+  streaming?: boolean;
   profile: Profile;
   motion?: Motion;
   offline: boolean;
@@ -86,7 +88,7 @@ export function MascotHeader({
           <View style={[s.dot, { backgroundColor: offline ? C.warn : C.leaf }]} />
           <Text numberOfLines={1} style={s.label}>
             {displayName(profile)}
-            {motion === "think" ? " · 思考中" : offline ? " · 離線" : ""}
+            {streaming ? " · 回覆中" : motion === "think" ? " · 思考中" : offline ? " · 離線" : ""}
           </Text>
         </View>
       </Pressable>

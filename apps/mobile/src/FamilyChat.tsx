@@ -1,9 +1,22 @@
+import { fetch as streamFetch } from "expo/fetch";
+import { Avatar } from "./Mascot";
 import { colors as C } from "./theme";
 import { DayBanner } from "./DayBanner";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { displayName, type Profile } from "./mascotProfile";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Pressable, Text, TextInput, View, StyleSheet } from "react-native";
+import {
+  AccessibilityInfo,
+  Animated,
+  ActivityIndicator,
+  Keyboard,
+  Alert,
+  Pressable,
+  Text,
+  TextInput,
+  View,
+  StyleSheet,
+} from "react-native";
 import type { AuthClient } from "@supabase/auth-js";
 import { taipeiToday } from "@famigo/contracts/src/poc-client";
 import type { Draft } from "@famigo/core/src/review";
@@ -18,7 +31,7 @@ const errors: Record<number, string> = {
   503: "助理尚未就緒，請稍後再試。",
 };
 type ChatProps = {
-  onMotion?: (motion?: "think" | "reply") => void;
+  onMotion?: (motion?: "think" | "stream" | "reply") => void;
   profile: Profile;
   auth: InstanceType<typeof AuthClient>;
   uid: string;
@@ -37,7 +50,7 @@ export function FamilyChat(props: ChatProps) {
   useEffect(() => () => lookup.current?.abort(), []);
   function invalidate() {
     lookup.current?.abort();
-    lookup.current=null;
+    lookup.current = null;
     setOptions(undefined);
     setSpace(chatSpaces(uid)[0]);
     reset((n) => n + 1);
@@ -168,6 +181,8 @@ function Conversation({
   const [drafts, setDrafts] = useState<Candidate[]>([]);
   useEffect(() => () => onMotion?.(), [onMotion]);
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState("");
+  const [sequence, nextSequence] = useState(0);
   const [message, setMessage] = useState("");
   const [details, setDetails] = useState(false);
   const active = useRef<AbortController | null>(null);
@@ -182,6 +197,9 @@ function Conversation({
     if (disabled || active.current || !input.trim() || drafts.length) return;
     const control = new AbortController();
     active.current = control;
+    Keyboard.dismiss();
+    nextSequence((n) => n + 1);
+    setPreview("");
     let answered = false;
     onMotion?.("think");
     setBusy(true);
@@ -194,7 +212,21 @@ function Conversation({
         invalidate();
         return;
       }
-      const result = await askAgent(base, data.session, input, taipeiToday(), history, control.signal, fetch, space);
+      const result = await askAgent(
+        base,
+        data.session,
+        input,
+        taipeiToday(),
+        history,
+        control.signal,
+        streamFetch,
+        space,
+        (text) => {
+          if (active.current !== control || control.signal.aborted) return;
+          setPreview(text);
+          if (text) onMotion?.("stream");
+        },
+      );
       if (control.signal.aborted) return;
       if (typeof result === "number") {
         if (result === 401 || result === 403) {
@@ -208,7 +240,7 @@ function Conversation({
       setInput("");
       setHistory([...history, { family: space.family, question: input.trim(), answer: result.reply }].slice(-6));
       setDrafts(result.drafts);
-      setMessage("今日剩餘 " + result.remaining + " 次");
+      setMessage("已回覆 · 今日剩餘 " + result.remaining + " 次");
     } catch {
       setMessage("連線失敗，問題已保留。");
     } finally {
@@ -217,15 +249,15 @@ function Conversation({
       if (active.current === control) onMotion?.(answered && !control.signal.aborted ? "reply" : undefined);
       active.current = null;
       setBusy(false);
+      setPreview("");
     }
   }
   return (
     <View style={s.box}>
-      {!history.length ? (
+      {!history.length && !busy ? (
         <>
           <DayBanner
             profile={profile}
-            motion={busy ? "think" : undefined}
             caption="AI 家庭助理"
             title="今天想做什麼？"
             detail={"我是" + displayName(profile) + "，陪你一起安排。"}
@@ -267,12 +299,37 @@ function Conversation({
       )}
       {history.map((turn, i) => (
         <View key={i} style={s.group}>
-          <Text style={s.user}>{turn.question}</Text>
-          <Text selectable style={s.answer}>
-            {turn.answer}
-          </Text>
+          <View style={s.user}>
+            <Text style={s.question}>{turn.question}</Text>
+          </View>
+          <Bubble key={sequence - history.length + i + (busy ? 0 : 1)} newest={!busy && i === history.length - 1}>
+            <Text selectable style={s.answer}>
+              {turn.answer}
+            </Text>
+          </Bubble>
         </View>
       ))}
+      {busy && (
+        <View style={s.group}>
+          <Bubble newest sent>
+            <Text style={s.question}>{input.trim()}</Text>
+          </Bubble>
+          <View style={s.response}>
+            <View style={s.progress}>
+              <View pointerEvents="none" style={s.avatar}>
+                <View style={{ transform: [{ scale: 0.58 }] }}>
+                  <Avatar skin={profile.skin} items={profile.accessories} active motion={preview ? "reply" : "think"} />
+                </View>
+              </View>
+              <Text accessibilityLiveRegion="polite" style={s.status}>
+                {preview ? "正在回覆…" : "正在思考…"}
+              </Text>
+              <ActivityIndicator size="small" color={C.brand} />
+            </View>
+            {!!preview && <Text style={s.answer}>{preview}</Text>}
+          </View>
+        </View>
+      )}
       {!!message && (
         <Text accessibilityLiveRegion="polite" style={s.note}>
           {message}
@@ -309,7 +366,7 @@ function Conversation({
       ))}
       {!drafts.length && (
         <View style={{ marginTop: "auto", gap: 10 }}>
-          {!!history.length && (
+          {!!history.length && !busy && (
             <View style={{ alignSelf: "flex-end" }}>
               <Pressable
                 disabled={busy}
@@ -342,12 +399,12 @@ function Conversation({
           <View style={s.composer}>
             <TextInput
               accessibilityLabel="詢問家庭助理"
-              placeholder="今天需要什麼協助？"
+              placeholder={busy ? "正在處理，點右側可停止" : "今天需要什麼協助？"}
               multiline
               maxLength={4000}
               style={s.input}
               editable={!busy}
-              value={input}
+              value={busy ? "" : input}
               onChangeText={setInput}
             />
             <Pressable
@@ -355,7 +412,12 @@ function Conversation({
               disabled={!busy && (disabled || !input.trim())}
               onPress={() => (busy ? active.current?.abort() : void send())}
               accessibilityLabel={busy ? "停止提問" : "送出提問"}
-              style={[s.send, !busy && (!input.trim() || disabled) && s.dim]}
+              style={({ pressed }) => [
+                s.send,
+                busy && { backgroundColor: C.leaf },
+                !busy && (!input.trim() || disabled) && s.dim,
+                pressed && { transform: [{ scale: 0.91 }] },
+              ]}
             >
               <Ionicons name={busy ? "stop" : "arrow-up"} color="white" size={22} />
             </Pressable>
@@ -363,6 +425,38 @@ function Conversation({
         </View>
       )}
     </View>
+  );
+}
+function Bubble({ children, newest, sent = false }: { children: React.ReactNode; newest: boolean; sent?: boolean }) {
+  const [progress] = useState(() => new Animated.Value(1));
+  useEffect(() => {
+    if (!newest) return;
+    let live = true;
+    void AccessibilityInfo.isReduceMotionEnabled()
+      .then((reduced) => {
+        if (!live || reduced) return;
+        progress.setValue(0);
+        Animated.timing(progress, { toValue: 1, duration: 230, useNativeDriver: true, isInteraction: false }).start();
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+      progress.stopAnimation();
+      progress.setValue(1);
+    };
+  }, [newest, progress]);
+  return (
+    <Animated.View
+      style={[
+        sent ? s.user : s.response,
+        {
+          opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }),
+          transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }],
+        },
+      ]}
+    >
+      {children}
+    </Animated.View>
   );
 }
 const s = StyleSheet.create({
@@ -410,13 +504,28 @@ const s = StyleSheet.create({
   link: { color: C.brand, fontWeight: "600", paddingVertical: 12 },
   note: { fontSize: 14, lineHeight: 21, color: C.soft },
   group: { gap: 10 },
+  avatar: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  progress: { flexDirection: "row", alignItems: "center", gap: 10 },
+  status: { fontSize: 16, fontWeight: "600", color: C.brand },
+  response: {
+    alignSelf: "flex-start",
+    maxWidth: "96%",
+    padding: 14,
+    gap: 8,
+    backgroundColor: C.surface,
+    borderRadius: 18,
+    borderTopLeftRadius: 5,
+    borderWidth: 1,
+    borderColor: C.line,
+  },
+  question: { color: C.ink, fontSize: 16, lineHeight: 24 },
   user: {
     alignSelf: "flex-end",
     backgroundColor: C.peach,
     maxWidth: "92%",
+    borderBottomRightRadius: 5,
     padding: 12,
     borderRadius: 14,
-    color: C.ink,
   },
   answer: { fontSize: 16, lineHeight: 25, color: C.ink },
   draft: { backgroundColor: C.bg, borderRadius: 12, padding: 12, gap: 6 },

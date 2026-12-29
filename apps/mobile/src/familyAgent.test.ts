@@ -107,3 +107,64 @@ it("權限已撤銷時不重送，也不自動改查我的家庭", async () => {
   expect(await askAgent(base, session, "嗨", "2026-12-29", [], signal, fetcher, spaces[1])).toBe(403);
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+function streamResponse(events: unknown[]) {
+  const raw = events.map((e) => "data: " + JSON.stringify(e) + "\r\n\r\n").join("");
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const byte of new TextEncoder().encode(raw)) controller.enqueue(Uint8Array.of(byte));
+        controller.close();
+      },
+    }),
+    { headers: { "Content-Type": "text/event-stream; charset=utf-8" } },
+  );
+}
+it("中文分段串流可重設暫存，只有最後結果可建立草稿", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValue(
+      streamResponse([
+        { reset: true },
+        { text: "先查詢" },
+        { reset: true },
+        { text: "明天" },
+        { text: "散步🌿" },
+        { result: { reply: "已確認", drafts: [candidate] }, remaining: 4 },
+      ]),
+    );
+  const parts: string[] = [];
+  const result = await askAgent(base, session, "明天", "2026-12-29", [], signal, fetcher, spaces[0], (t) =>
+    parts.push(t),
+  );
+  expect(JSON.parse(fetcher.mock.calls[0][1].body).stream).toBe(true);
+  expect(parts).toEqual(["", "先查詢", "", "明天", "明天散步🌿"]);
+  expect(result).toEqual({ reply: "已確認", drafts: [candidate], remaining: 4 });
+});
+it("遮罩模式可直接收到最終結果，無文字片段也能完成", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValue(streamResponse([{ reset: true }, { result: { reply: "已遮罩", drafts: [] }, remaining: 1 }]));
+  expect(await askAgent(base, session, "問題", "2026-12-29", [], signal, fetcher, spaces[0], () => {})).toMatchObject({
+    reply: "已遮罩",
+  });
+});
+it("串流中斷或錯誤不接受半段回答且不重送", async () => {
+  for (const events of [[{ text: "部分" }], [{ text: "部分" }, { error: true }]]) {
+    const request = vi.fn().mockResolvedValue(streamResponse(events));
+    await expect(
+      askAgent(base, session, "測試", "2026-12-29", [], signal, request, spaces[0], () => {}),
+    ).rejects.toThrow();
+    expect(request).toHaveBeenCalledOnce();
+  }
+});
+it("手動停止不接受後續結果", async () => {
+  const c = new AbortController();
+  const request = vi
+    .fn()
+    .mockResolvedValue(streamResponse([{ text: "部分" }, { result: { reply: "後續", drafts: [] }, remaining: 3 }]));
+  await expect(
+    askAgent(base, session, "測試", "2026-12-29", [], c.signal, request, spaces[0], () => c.abort()),
+  ).rejects.toThrow();
+  expect(request).toHaveBeenCalledOnce();
+});

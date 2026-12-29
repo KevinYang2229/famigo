@@ -187,7 +187,7 @@ export function MemberPanel({
   tasks,
   onChange,
 }: {
-  onMotion?: (motion?: "think" | "reply") => void;
+  onMotion?: (motion?: "think" | "stream" | "reply") => void;
   profile?: Profile;
   locked?: boolean;
   section?: "account" | "family" | "chat" | "home";

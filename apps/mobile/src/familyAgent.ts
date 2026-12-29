@@ -1,3 +1,4 @@
+import { readAgentStream } from "./agentStream";
 import type { Draft } from "@famigo/core/src/review";
 import type { Directory } from "./sharedTasks";
 import { platformOrigin } from "./platform";
@@ -58,8 +59,12 @@ export async function askAgent(
   today: string,
   history: Turn[],
   signal: AbortSignal,
-  request: typeof fetch = fetch,
+  request: (
+    url: string,
+    init: RequestInit,
+  ) => Promise<Pick<Response, "ok" | "status" | "headers" | "body" | "json">> = fetch,
   space: ChatSpace = chatSpaces(session.user.id)[0],
+  preview?: (text: string) => void,
 ): Promise<Result | number> {
   const url = platformOrigin(base);
   if (!url || !session.access_token || !session.user.id || !input.trim() || input.length > 4000) return 400;
@@ -79,7 +84,7 @@ export async function askAgent(
       family: space.family,
       today,
       input: input.trim(),
-      stream: false,
+      stream: !!preview,
       history: history
         .filter((turn) => (turn.family ?? session.user.id) === space.family)
         .slice(-6)
@@ -87,7 +92,10 @@ export async function askAgent(
     }),
   });
   if (!res.ok) return res.status;
-  const body = await res.json();
+  const body =
+    preview && res.headers.get("content-type")?.includes("text/event-stream")
+      ? await readAgentStream(res.body, signal, preview)
+      : await res.json();
   if (
     typeof body?.reply !== "string" ||
     !Number.isSafeInteger(body.remaining) ||
