@@ -95,3 +95,37 @@ it("刪除需核對原始資料，衝突不重送", async () => {
     sharedRequest(...args, family, change, async () => Response.json({ uid, family, action: "delete", row: task })),
   ).resolves.toEqual([task]);
 });
+
+it("只有本人能回覆待處理指派，成功時須核對新版本與結果", async () => {
+  const original = { ...task, assignment: { mine: true, state: "pending" as const, revision: family } };
+  const accepted = { ...original, assignment: { mine: true, state: "accepted", revision: uid } };
+  const change = { action: "accept" as const, original };
+  const response = (row: unknown) => Response.json({ uid, family, action: "accept", row });
+  const send = vi.fn(async () => response(accepted));
+  for (const bad of [
+    { ...original, done: true },
+    { ...original, assignment: undefined },
+    { ...original, assignment: { ...original.assignment, mine: false } },
+    { ...original, assignment: { ...original.assignment, state: "declined" as const } },
+  ])
+    await expect(sharedRequest(...args, family, { ...change, original: bad }, send)).rejects.toThrow();
+  expect(send).not.toHaveBeenCalled();
+  await expect(sharedRequest(...args, family, change, send)).resolves.toEqual([accepted]);
+  for (const bad of [
+    original,
+    { ...accepted, title: "變更" },
+    { ...accepted, assignment: { ...accepted.assignment, revision: family } },
+    { ...accepted, assignment: { ...accepted.assignment, mine: false } },
+  ])
+    await expect(sharedRequest(...args, family, change, async () => response(bad))).rejects.toThrow();
+});
+it("拒絕後核對回覆，舊版本衝突不自動重送", async () => {
+  const original = { ...task, assignment: { mine: true, state: "pending" as const, revision: family } };
+  const row = { ...original, assignment: { mine: true, state: "declined", revision: uid } };
+  const change = { action: "decline" as const, original };
+  const send = vi.fn(async () => Response.json({ uid, family, action: "decline", row }));
+  await expect(sharedRequest(...args, family, change, send)).resolves.toEqual([row]);
+  const stale = vi.fn(async () => new Response(null, { status: 409 }));
+  await expect(sharedRequest(...args, family, change, stale)).rejects.toThrow("重新整理");
+  expect(stale).toHaveBeenCalledTimes(1);
+});

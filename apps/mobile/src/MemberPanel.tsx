@@ -1,3 +1,7 @@
+import { FamilyHome } from "./FamilyHome";
+import { colors as C, cardSurface } from "./theme";
+import { memberNotice } from "./memberNotice";
+import type { MyInput } from "@famigo/contracts/src/poc-client";
 import { initial, type Profile } from "./mascotProfile";
 import { SharedPanel } from "./SharedPanel";
 import { AutoUpload } from "./AutoUpload";
@@ -19,6 +23,10 @@ const storage = {
   removeItem: (k: string) => SecureStore.deleteItemAsync(k),
 };
 const auth = platform ? createMemberAuth(project, key, storage) : null;
+export async function extractMemberNotice(uid:string,input:MyInput,date:string,consent:boolean,signal:AbortSignal){
+  const session=(await auth?.getSession())?.data.session ?? null;
+  return memberNotice(platform,uid,session,input,date,consent,signal);
+}
 const labels = {
   guest: "尚未登入",
   connected: "已連線",
@@ -174,6 +182,7 @@ export function MemberPanel({
   profile = initial,
   locked = false,
   section = "account",
+  home,
   onAdd,
   tasks,
   onChange,
@@ -181,7 +190,8 @@ export function MemberPanel({
   onMotion?: (motion?: "think" | "reply") => void;
   profile?: Profile;
   locked?: boolean;
-  section?: "account" | "family" | "chat";
+  section?: "account" | "family" | "chat" | "home";
+  home?: {active:boolean;today:string};
   member: ReturnType<typeof useMembership>;
   tasks: Task[];
   onChange: (tasks: Task[]) => boolean;
@@ -207,8 +217,9 @@ export function MemberPanel({
   if (!auth) return <Text style={s.note}>尚未設定會員服務，仍可使用本機待辦。</Text>;
   if (section !== "account") {
     if (locked || state !== "connected" || !uid || member.verified !== uid) return null;
+    if(section==="home") return home ? <FamilyHome key={uid} auth={auth} uid={uid} base={platform} disabled={busy} {...home}/> : null;
     return (
-      <View style={s.card}>
+      <View style={section === "family" ? s.card : {flexGrow:1}}>
         {section === "family" ? (
           <SharedPanel key={"shared" + uid} uid={uid} auth={auth} base={platform} disabled={busy} />
         ) : (
@@ -336,13 +347,9 @@ export function MemberPanel({
 }
 const s = StyleSheet.create({
   card: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderWidth: 1,
-    borderColor: "#D9DED8",
-    backgroundColor: "white",
-    borderRadius: 16,
-    gap: 10,
+    ...cardSurface,
+    padding: 16,
+    gap: 12,
   },
   row: {
     minHeight: 44,
@@ -352,19 +359,19 @@ const s = StyleSheet.create({
     flexWrap: "wrap",
     gap: 8,
   },
-  title: { fontWeight: "700", fontSize: 16, color: "#172B29" },
+  title: { fontWeight: "700", fontSize: 16, color: C.ink },
   badge: {
     fontWeight: "600",
-    color: "#176B60",
-    backgroundColor: "#E4F4EE",
+    color: C.brand,
+    backgroundColor: C.peach,
     borderRadius: 12,
     paddingHorizontal: 10,
     paddingVertical: 5,
   },
-  input: { minHeight: 48, borderRadius: 12, padding: 12, borderWidth: 1, borderColor: "#D9DED8", color: "#172B29" },
-  note: { fontSize: 14, lineHeight: 22, color: "#4A5C59" },
+  input: { minHeight: 48, borderRadius: 12, padding: 12, borderWidth: 1, borderColor: C.line, color: C.ink },
+  note: { fontSize: 14, lineHeight: 22, color: C.soft },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  button: { backgroundColor: "#176B60", borderRadius: 12, minHeight: 44, paddingHorizontal: 12, justifyContent: "center" },
+  button: { backgroundColor: C.brand, borderRadius: 12, minHeight: 44, paddingHorizontal: 12, justifyContent: "center" },
   action: { color: "white", fontWeight: "600" },
   dim: { opacity: 0.55 },
 });

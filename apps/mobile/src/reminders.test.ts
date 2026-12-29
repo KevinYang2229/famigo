@@ -56,3 +56,9 @@ describe("planReminders (D-15 本機提醒)", () => {
     expect(r[0]!.at).toBeLessThan(r[59]!.at);
   });
 });
+
+it("applies custom Taiwan times and event lead time without revealing titles",()=>{
+ const result=planReminders([task({date:"2026-12-25",time:"09:00",type:"event"})],NOW,{eve:"18:00",day:"06:30",event:"15"});
+ expect(result.map(r=>r.at)).toEqual(["2026-12-24T18:00","2026-12-25T06:30","2026-12-25T08:45"].map(t=>at(t+":00+08:00")));
+ expect(result[2].body).toBe("15 分鐘後有行程");
+});

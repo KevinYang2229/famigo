@@ -1,3 +1,4 @@
+import { colors as C } from "./theme";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Pressable, Text, View, StyleSheet } from "react-native";
 import type { AuthClient } from "@supabase/auth-js";
@@ -144,10 +145,10 @@ function status(t?: Task | CloudTask) {
   return !t ? "未比對到" : t.done ? "已完成" : "待處理";
 }
 const s = StyleSheet.create({
-  section: { borderTopWidth: 1, borderColor: "#D9DED8", gap: 8 },
+  section: { borderTopWidth: 1, borderColor: C.line, gap: 8 },
   line: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", minHeight: 44 },
-  action: { color: "#176B60", fontWeight: "600", paddingVertical: 12 },
-  title: { fontSize: 16, fontWeight: "700", color: "#172B29" },
-  note: { fontSize: 14, lineHeight: 21, color: "#4A5C59" },
-  item: { padding: 12, borderRadius: 12, backgroundColor: "#F7F8F5", gap: 4 },
+  action: { color: C.brand, fontWeight: "600", paddingVertical: 12 },
+  title: { fontSize: 16, fontWeight: "700", color: C.ink },
+  note: { fontSize: 14, lineHeight: 21, color: C.soft },
+  item: { padding: 12, borderRadius: 12, backgroundColor: C.bg, gap: 4 },
 });

@@ -3,7 +3,15 @@ import { localDraft } from "./familyAgent";
 import { addFromDrafts } from "./taskStore";
 import { platformOrigin } from "./platform";
 
-export type CloudTask = { id: string; title: string; date: string; owner: string; done: boolean };
+export type Assignment = { revision: string; state: "pending" | "accepted" | "declined"; mine: boolean };
+export type CloudTask = {
+  assignment?: Assignment | null;
+  id: string;
+  title: string;
+  date: string;
+  owner: string;
+  done: boolean;
+};
 export type Difference = { key: string; local?: Task; remote?: CloudTask; duplicate?: boolean };
 const signature = (t: Task | CloudTask) => JSON.stringify([t.title.trim(), t.date || ""]);
 export function compareTasks(tasks: Task[], rows: CloudTask[]) {

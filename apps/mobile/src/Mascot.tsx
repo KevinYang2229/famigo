@@ -1,3 +1,4 @@
+import { colors as C, cardSurface } from "./theme";
 import {
   accessories,
   accessoryIds,
@@ -236,7 +237,7 @@ function Editor({ profile, save, status }: Pick<ReturnType<typeof useMascot>, "p
       <Pressable
         accessibilityRole="button"
         disabled={!changed || busy}
-        style={[s.button, !changed && { backgroundColor: "#E4F2EC" }]}
+        style={[s.button, !changed && { backgroundColor: C.sage }]}
         onPress={() => void save(draft)}
       >
         <Text style={[s.name, changed && { color: "white" }]}>
@@ -255,11 +256,11 @@ const s = StyleSheet.create({
     flexBasis: "46%",
     flexGrow: 1,
     borderWidth: 2,
-    borderColor: "#E1EAE5",
+    borderColor: C.line,
     borderRadius: 14,
   },
   avatar: { width: 72, height: 72, borderRadius: 36, alignItems: "center", overflow: "hidden" },
-  card: { padding: 14, gap: 12, borderRadius: 18, backgroundColor: "white", borderWidth: 1, borderColor: "#D9DED8" },
+  card: { padding: 14, gap: 12, ...cardSurface },
   option: {
     flex: 1,
     alignItems: "center",
@@ -267,17 +268,17 @@ const s = StyleSheet.create({
     gap: 6,
     borderRadius: 16,
     borderWidth: 2,
-    borderColor: "#EDF1EF",
+    borderColor: C.line,
   },
-  picked: { borderColor: "#176B60", backgroundColor: "#F0F9F5" },
-  note: { color: "#4A5C59", fontSize: 14, lineHeight: 21 },
-  title: { color: "#172B29", fontSize: 18, fontWeight: "700" },
-  name: { color: "#176B60", fontSize: 16, fontWeight: "600" },
-  input: { borderWidth: 1, borderColor: "#C8DAD3", borderRadius: 12, padding: 12, fontSize: 16, color: "#172B29" },
+  picked: { borderColor: C.brand, backgroundColor: C.peach },
+  note: { color: C.soft, fontSize: 14, lineHeight: 21 },
+  title: { color: C.ink, fontSize: 18, fontWeight: "700" },
+  name: { color: C.brand, fontSize: 16, fontWeight: "600" },
+  input: { borderWidth: 1, borderColor: C.outline, borderRadius: 12, padding: 12, fontSize: 16, color: C.ink },
   button: {
     minHeight: 46,
     borderRadius: 14,
-    backgroundColor: "#176B60",
+    backgroundColor: C.brand,
     justifyContent: "center",
     alignItems: "center",
     padding: 10,

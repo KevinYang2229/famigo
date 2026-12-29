@@ -5,6 +5,25 @@ import { toTask, type Draft, type Task } from "@famigo/core/src/review";
 
 const VERSION = 1;
 
+// Compare the fields that would actually be saved, without persisting private evidence.
+function identity(t: Task) {
+  return JSON.stringify([t.type, t.title.trim(), t.date, t.time, t.amountMinor, t.entries,
+    t.location, t.availableFrom, t.hoursNote, t.waitingNewDate]);
+}
+
+export function reviewNotice(tasks: Task[], drafts: Draft[]) {
+  const seen = new Set(tasks.map(identity));
+  return drafts.map((draft) => {
+    const key = identity(toTask(draft, "preview"));
+    if (seen.has(key)) return {
+      ...draft, include: false,
+      hints: [...draft.hints, { tone: "review" as const, text: "已有相同事項，已取消勾選。如需另建一筆，請手動勾選。" }],
+    };
+    if (draft.include) seen.add(key);
+    return draft;
+  });
+}
+
 /** 把家長保留的候選事項變成待辦；id 用時間＋序號，重新開 App 也不會重複。 */
 export function addFromDrafts(tasks: Task[], drafts: Draft[], now = Date.now()): Task[] {
   const kept = drafts.filter((d) => d.include);
@@ -46,7 +65,9 @@ export function parseTasks(raw: string | null): Task[] {
 export function normDate(v: string): string | null | undefined {
   const t = v.trim();
   if (!t) return null;
-  return /^\d{4}-\d{2}-\d{2}$/.test(t) && !Number.isNaN(Date.parse(`${t}T00:00:00Z`)) ? t : undefined;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return undefined;
+  const date = new Date(t + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === t ? t : undefined;
 }
 /** 時間：空白＝清除；「9:05」補成「09:05」；格式不對回傳 undefined。 */
 export function normTime(v: string): string | null | undefined {
@@ -90,4 +111,13 @@ export function editTask(tasks: Task[], id: string, patch: { title?: string; dat
     if (next.date) next.waitingNewDate = false;
     return next;
   });
+}
+
+export function manualEvent(patch: {title:string; date:string; time:string; location:string}): Draft {
+  return {
+    key: "manual", type: "event", include: true, title: patch.title.trim(),
+    date: normDate(patch.date) ?? null, time: normTime(patch.time) ?? null,
+    location: patch.location.trim() || null, amountMinor: null, entries: [],
+    evidence: "", hints: [], waitingNewDate: false, availableFrom: null, hoursNote: null,
+  };
 }

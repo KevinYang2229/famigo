@@ -1,7 +1,21 @@
 import type { Draft } from "@famigo/core/src/review";
+import type { Directory } from "./sharedTasks";
 import { platformOrigin } from "./platform";
 
-export type Turn = { question: string; answer: string };
+export type ChatSpace = { uid: string; family: string; label: string };
+export function chatSpaces(uid: string, directory?: Directory): ChatSpace[] {
+  return [
+    { uid, family: uid, label: "我的家庭" },
+    ...(directory?.joined ?? [])
+      .filter((f) => f.id !== uid)
+      .map((f) => ({
+        uid,
+        family: f.id,
+        label: "家庭 " + f.id.slice(-6) + " · " + f.nickname,
+      })),
+  ];
+}
+export type Turn = { family?: string; question: string; answer: string };
 export type Candidate = { title: string; owner: string; date: string };
 type Result = { reply: string; remaining: number; drafts: Candidate[] };
 function validDraft(d: Candidate) {
@@ -45,20 +59,29 @@ export async function askAgent(
   history: Turn[],
   signal: AbortSignal,
   request: typeof fetch = fetch,
+  space: ChatSpace = chatSpaces(session.user.id)[0],
 ): Promise<Result | number> {
   const url = platformOrigin(base);
   if (!url || !session.access_token || !session.user.id || !input.trim() || input.length > 4000) return 400;
+  if (
+    space.uid !== session.user.id ||
+    !space.family ||
+    (space.family !== space.uid && !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(space.family))
+  )
+    return 403;
+  if (signal.aborted) return 499;
   const res = await request(url + "/api/family-agent", {
     method: "POST",
     signal,
     redirect: "error",
     headers: { Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" },
     body: JSON.stringify({
-      family: session.user.id,
+      family: space.family,
       today,
       input: input.trim(),
       stream: false,
       history: history
+        .filter((turn) => (turn.family ?? session.user.id) === space.family)
         .slice(-6)
         .map(({ question, answer }) => ({ question: question.slice(0, 4000), answer: answer.slice(0, 4000) })),
     }),

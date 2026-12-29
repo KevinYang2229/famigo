@@ -1,3 +1,5 @@
+import { linkChildren, parseChildren, type ChildProfile } from "./childProfiles";
+import { defaults, parsePreferences, type Preferences } from "./reminders";
 import { File, Paths } from "expo-file-system";
 import type { Task } from "@famigo/core/src/review";
 import { off, track, type AutoSync, type Change } from "./autoSync";
@@ -31,17 +33,34 @@ export function loadAuto(scope: Scope): AutoSync {
   return config?.enabled === true && Array.isArray(config.links) ? config : off;
 }
 
-export function saveTasks(scope: Scope, tasks: Task[], change: Change = "local") {
+export function loadChildren(scope: Scope): ChildProfile[] | null {
+  try {
+    if (scope === "guest") return [];
+    const file = path(workspaceKeys(scope).file);
+    return file.exists ? parseChildren(JSON.parse(file.textSync()).children) : [];
+  } catch {
+    return null;
+  }
+}
+export function saveTasks(scope: Scope, tasks: Task[], change: Change = "local", children?: ChildProfile[]) {
   const before = read(path(workspaceKeys(scope).file));
   const auto = track(loadAuto(scope), before, tasks, change);
-  writeWorkspace(scope, tasks, auto);
+  writeWorkspace(scope, tasks, auto, children);
 }
 
-export function writeWorkspace(scope: Scope, tasks: Task[], auto: AutoSync) {
+export function writeWorkspace(scope: Scope, tasks: Task[], auto: AutoSync, children = loadChildren(scope)) {
+  if (!children) throw Error("孩子檔案無法讀取");
   const name = workspaceKeys(scope).file;
   const temp = path(name + ".tmp");
   temp.create({ overwrite: true });
-  temp.writeSync(JSON.stringify({ v: 1, tasks, auto: scope === "guest" ? off : auto }));
+  temp.writeSync(
+    JSON.stringify({
+      v: 1,
+      tasks,
+      children: scope === "guest" ? [] : linkChildren(parseChildren(children), tasks),
+      auto: scope === "guest" ? off : auto,
+    }),
+  );
   temp.moveSync(path(name), { overwrite: true });
 }
 
@@ -70,4 +89,20 @@ export function importLegacy(scope: Scope) {
     throw error;
   }
   return next;
+}
+
+export function loadPreferences(scope: Scope) {
+  try {
+    const file = path("famigo-reminders-" + scope + ".json");
+    return file.exists ? parsePreferences(file.textSync()) : defaults;
+  } catch {
+    return null;
+  }
+}
+export function savePreferences(scope: Scope, prefs: Preferences) {
+  const name = "famigo-reminders-" + scope + ".json";
+  const temp = path(name + ".tmp");
+  temp.create({ overwrite: true });
+  temp.writeSync(JSON.stringify(prefs));
+  temp.moveSync(path(name), { overwrite: true });
 }

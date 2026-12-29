@@ -1,3 +1,4 @@
+import { colors as C } from "./theme";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { allTasks, type Filters, type sharedSummary } from "./sharedSummary";
@@ -17,7 +18,7 @@ export function SharedFilters({
   const { total, open, completed, late, percent, visible, owners } = summary;
   const dates = { all: "不限日期", late: "已逾期", today: "今天", future: "明天起", none: "無日期" } as const;
   const selected = [
-    filters.status === "all" ? "" : filters.status === "done" ? "已完成" : "未完成",
+    { all: "", done: "已完成", open: "未完成", pending: "待我回覆", declined: "已拒絕" }[filters.status],
     filters.due === "all" ? "" : dates[filters.due],
     filters.owner === null ? "" : filters.owner || "未指派",
   ].filter(Boolean);
@@ -83,10 +84,17 @@ export function SharedFilters({
               }),
             )}
           </View>
+          <View style={s.wrap}>
+            {chip("待我回覆", filters.status === "pending", { status: "pending" })}
+            {chip("已拒絕", filters.status === "declined", { status: "declined" })}
+          </View>
           <Text style={s.title}>到期日（台北時間）</Text>
           <View style={s.wrap}>
             {(Object.keys(dates) as Filters["due"][]).map((due) =>
-              chip(dates[due], filters.due === due, { due, ...(due === "late" ? { status: "open" as const } : {}) }),
+              chip(dates[due], filters.due === due, {
+                due,
+                ...(due === "late" && filters.status === "done" ? { status: "open" as const } : {}),
+              }),
             )}
           </View>
           <Text style={s.title}>負責人</Text>
@@ -101,17 +109,17 @@ export function SharedFilters({
   );
 }
 const s = StyleSheet.create({
-  card: { padding: 14, gap: 10, borderRadius: 16, backgroundColor: "#F0F6F4" },
+  card: { padding: 14, gap: 10, borderRadius: 16, backgroundColor: C.bg },
   row: { flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", alignItems: "center", gap: 8 },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  title: { fontSize: 15, fontWeight: "600", color: "#172B29" },
-  note: { fontSize: 14, color: "#4A5C59", lineHeight: 21 },
-  warning: { color: "#A03930", fontWeight: "600" },
-  label: { color: "#126554", fontWeight: "600", fontSize: 15 },
+  title: { fontSize: 15, fontWeight: "600", color: C.ink },
+  note: { fontSize: 14, color: C.soft, lineHeight: 21 },
+  warning: { color: C.danger, fontWeight: "600" },
+  label: { color: C.brand, fontWeight: "600", fontSize: 15 },
   button: { paddingVertical: 10 },
-  chip: { backgroundColor: "white", borderRadius: 18, paddingHorizontal: 12, paddingVertical: 11, maxWidth: "100%" },
-  active: { backgroundColor: "#126554" },
+  chip: { backgroundColor: C.surface, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 11, maxWidth: "100%" },
+  active: { backgroundColor: C.brand },
   white: { color: "white" },
-  track: { height: 9, backgroundColor: "#D9E8E2", borderRadius: 9, overflow: "hidden" },
-  fill: { height: 9, borderRadius: 9, backgroundColor: "#168269" },
+  track: { height: 9, backgroundColor: C.sage, borderRadius: 9, overflow: "hidden" },
+  fill: { height: 9, borderRadius: 9, backgroundColor: C.leaf },
 });

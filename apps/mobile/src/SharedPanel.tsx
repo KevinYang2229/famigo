@@ -1,4 +1,8 @@
-import { taipeiToday } from "@famigo/contracts/src/poc-client";
+import { shoppingRows, shoppingTag } from "./shopping";
+import { AvatarPicker } from "./MemberAvatar";
+import { colors as C } from "./theme";
+import { MonthGrid, useToday } from "./MonthGrid";
+import { byDate } from "./calendar";
 import { SharedFilters } from "./SharedFilters";
 import { allTasks, sharedSummary } from "./sharedSummary";
 import { SharedCreate } from "./SharedCreate";
@@ -25,7 +29,13 @@ export function SharedPanel({
   const [family, setFamily] = useState("");
   const [rows, setRows] = useState<CloudTask[]>();
   const [filters, setFilters] = useState(allTasks);
-  const summary = rows ? sharedSummary(rows, taipeiToday(), filters) : undefined;
+  const today = useToday();
+  const [day, setDay] = useState<string | null>(null);
+  const dates = byDate(rows ?? []);
+  const summary = rows ? sharedSummary(rows, today, filters) : undefined;
+  const [shopping, setShopping] = useState(false);
+  const purchases = shoppingRows(rows ?? []);
+  const visible = shopping ? purchases : day ? dates.get(day) : summary?.visible;
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const active = useRef<AbortController | null>(null);
@@ -40,7 +50,11 @@ export function SharedPanel({
     setBusy(true);
     setMessage("");
     if (!task) setRows(undefined);
-    if (id !== family) setFilters(allTasks);
+    if (id !== family) {
+      setShopping(false);
+      setFilters(allTasks);
+      setDay(null);
+    }
     setFamily(id || "");
     if (!id) setDirectory(undefined);
     try {
@@ -55,13 +69,21 @@ export function SharedPanel({
       if (c.signal.aborted) return;
       if (Array.isArray(result)) {
         if (task && "action" in task) {
+          if (!shopping && day && task.action !== "delete") setDay(result[0].date || null);
           if (task.action !== "create") {
             setRows((prev) =>
               task.action === "delete"
                 ? prev?.filter((r) => r.id !== result[0].id)
                 : prev?.map((r) => (r.id === result[0].id ? result[0] : r)),
             );
-            setMessage(task.action === "delete" ? "已刪除共享待辦。" : "已更新共享待辦。");
+            setMessage(
+              {
+                accept: "已接受指派。",
+                decline: "已拒絕指派，其他成員重新整理後即可看到。",
+                delete: "已刪除共享待辦。",
+                edit: "已更新共享待辦。",
+              }[task.action],
+            );
             return true;
           }
           setRows((prev) => [result[0], ...(prev ?? []).filter((r) => r.id !== result[0].id)].slice(0, 100));
@@ -101,7 +123,11 @@ export function SharedPanel({
         <Pressable accessibilityRole="button" disabled={blocked} onPress={() => setConfirm(null)}>
           <Text style={s.action}>取消</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" disabled={blocked} onPress={() => void load(undefined, undefined, confirm)}>
+        <Pressable
+          accessibilityRole="button"
+          disabled={blocked}
+          onPress={() => void load(undefined, undefined, confirm)}
+        >
           <Text style={s.danger}>{remove ? "確認移除" : "確認退出"}</Text>
         </Pressable>
       </View>
@@ -136,8 +162,10 @@ export function SharedPanel({
                 我的家庭成員 ·{" "}
                 {directory.memberDetails ? directory.members.length : directory.members.join("、") || "尚無其他成員"}
               </Text>
+              {!!directory.memberDetails?.length && <Text style={s.note}>點頭像可為家人選擇角色。</Text>}
               {directory.memberDetails?.map((m) => (
                 <View key={m.id} style={s.item}>
+                  <AvatarPicker uid={uid} id={m.id} name={m.nickname} />
                   <Text style={[s.note, { flex: 1 }]}>
                     {m.nickname} · {m.id.slice(-6)}
                   </Text>
@@ -193,9 +221,52 @@ export function SharedPanel({
               )}
             </>
           )}
+          {family && rows && (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                disabled={blocked}
+                style={[s.chip, shopping && s.selected]}
+                onPress={() => {
+                  setDay(null);
+                  setShopping(!shopping);
+                }}
+              >
+                <Text style={shopping ? s.white : s.action}>
+                  {shopping ? "返回共享待辦" : "家庭購物清單 · 待買 " + purchases.filter((t) => !t.done).length + " 件"}
+                </Text>
+              </Pressable>
+              {shopping && (
+                <Text style={s.note}>
+                  品項會以「【採買】」開頭，儲存在此家庭的共享待辦。勾選代表已買，取消勾選可再次採買。僅列出最新 100
+                  筆共享待辦中的品項。
+                </Text>
+              )}
+              {!shopping && (
+                <Pressable
+                  disabled={blocked}
+                  accessibilityRole="button"
+                  style={s.chip}
+                  onPress={() => setDay(day ? null : today)}
+                >
+                  <Text style={s.action}>{day ? "返回篩選清單" : "查看家庭月曆"}</Text>
+                </Pressable>
+              )}
+              {!shopping && day && (
+                <>
+                  <Text style={s.note}>
+                    家庭月曆顯示最新 100 筆中有日期的事項，包含所有負責人。無日期事項請回清單查看。
+                  </Text>
+                  <MonthGrid day={day} today={today} dates={dates} select={setDay} disabled={blocked} />
+                </>
+              )}
+            </>
+          )}
           {family && directory && (
             <SharedCreate
-              key={family}
+              key={family + String(shopping)}
+              shopping={shopping}
+              initialDate={day ?? undefined}
               uid={uid}
               family={family}
               directory={directory}
@@ -208,11 +279,12 @@ export function SharedPanel({
               {message}
             </Text>
           )}
-          {rows?.length === 0 && <Text style={s.note}>目前沒有共享待辦。</Text>}
-          {!!summary?.total && (
+          {shopping && rows && !purchases.length && <Text style={s.note}>購物清單還是空的。</Text>}
+          {!shopping && rows?.length === 0 && <Text style={s.note}>目前沒有共享待辦。</Text>}
+          {!shopping && !day && !!summary?.total && (
             <SharedFilters summary={summary} filters={filters} onChange={setFilters} disabled={blocked} />
           )}
-          {summary?.visible.map((t) => (
+          {visible?.map((t) => (
             <View key={t.id}>
               <Pressable
                 accessibilityRole="checkbox"
@@ -223,15 +295,49 @@ export function SharedPanel({
               >
                 <Text style={s.action}>{t.done ? "☑" : "☐"}</Text>
                 <View style={{ flex: 1 }}>
-                  <Text style={[s.title, t.done && s.done]}>{t.title}</Text>
+                  <Text style={[s.title, t.done && s.done]}>
+                    {shopping ? t.title.slice(shoppingTag.length) : t.title}
+                  </Text>
                   <Text style={s.note}>
                     {t.date || "無日期"} · {t.owner || "未指派"}
                   </Text>
                 </View>
               </Pressable>
+              {t.assignment && !t.done && (
+                <View style={s.wrap}>
+                  <Text style={s.note}>
+                    {t.assignment.mine ? "指派給我 · " : ""}
+                    {{ pending: "等待回覆", accepted: "已接受", declined: "已拒絕，請重新指派" }[t.assignment.state]}
+                  </Text>
+                  {t.assignment.mine && t.assignment.state === "pending" && (
+                    <>
+                      <Pressable
+                        disabled={blocked}
+                        accessibilityRole="button"
+                        accessibilityLabel={"接受「" + t.title + "」"}
+                        style={[s.chip, s.selected]}
+                        onPress={() => void load(family, { action: "accept", original: t })}
+                      >
+                        <Text style={s.white}>接受</Text>
+                      </Pressable>
+                      <Pressable
+                        disabled={blocked}
+                        accessibilityRole="button"
+                        accessibilityLabel={"拒絕「" + t.title + "」"}
+                        style={s.chip}
+                        onPress={() => void load(family, { action: "decline", original: t })}
+                      >
+                        <Text style={s.danger}>拒絕</Text>
+                      </Pressable>
+                    </>
+                  )}
+                </View>
+              )}
+              {!t.done && t.owner && !t.assignment && <Text style={s.note}>僅有負責人標記，重新指派後可回覆。</Text>}
               {directory && (
                 <SharedCreate
-                  key={JSON.stringify(t)}
+                  key={String(shopping) + JSON.stringify(t)}
+                  shopping={shopping}
                   original={t}
                   family={family}
                   uid={uid}
@@ -262,16 +368,16 @@ export function SharedPanel({
   );
 }
 const s = StyleSheet.create({
-  danger: { fontSize: 16, color: "#A03930", fontWeight: "600" },
+  danger: { fontSize: 16, color: C.danger, fontWeight: "600" },
   confirm: { padding: 14, gap: 12, borderRadius: 14, backgroundColor: "#FFF3EF" },
   panel: { gap: 10, paddingVertical: 10 },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
-  chip: { padding: 12, backgroundColor: "#E7F4F0", borderRadius: 16 },
-  selected: { backgroundColor: "#126554" },
+  chip: { padding: 12, backgroundColor: C.peach, borderRadius: 16 },
+  selected: { backgroundColor: C.brand },
   white: { color: "#fff" },
-  action: { fontSize: 16, color: "#126554", fontWeight: "600" },
-  title: { fontSize: 16, fontWeight: "600", color: "#172B29" },
-  note: { fontSize: 14, lineHeight: 21, color: "#4A5C59" },
-  item: { flexDirection: "row", gap: 10, paddingVertical: 10, borderTopWidth: 1, borderColor: "#DAE7E3" },
-  done: { textDecorationLine: "line-through", color: "#59716C" },
+  action: { fontSize: 16, color: C.brand, fontWeight: "600" },
+  title: { fontSize: 16, fontWeight: "600", color: C.ink },
+  note: { fontSize: 14, lineHeight: 21, color: C.soft },
+  item: { flexDirection: "row", gap: 10, paddingVertical: 10, borderTopWidth: 1, borderColor: C.line },
+  done: { textDecorationLine: "line-through", color: C.soft },
 });

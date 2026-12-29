@@ -1,7 +1,7 @@
 import type { CloudTask } from "./taskSync";
 
 export type Filters = {
-  status: "all" | "open" | "done";
+  status: "all" | "open" | "done" | "pending" | "declined";
   due: "all" | "late" | "today" | "future" | "none";
   owner: string | null;
 };
@@ -15,7 +15,10 @@ export function sharedSummary(rows: CloudTask[], today: string, filters: Filters
   for (const row of rows) owners.set(row.owner, (owners.get(row.owner) ?? 0) + 1);
   const visible = rows.filter((t) => {
     if (filters.owner !== null && filters.owner !== t.owner) return false;
-    if (filters.status !== "all" && t.done !== (filters.status === "done")) return false;
+    if (filters.status === "pending" && (t.done || !t.assignment?.mine || t.assignment.state !== "pending")) return false;
+    if (filters.status === "declined" && (t.done || t.assignment?.state !== "declined")) return false;
+    if (filters.status === "open" && t.done) return false;
+    if (filters.status === "done" && !t.done) return false;
     switch (filters.due) {
       case "today":
         return t.date === today;

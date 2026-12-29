@@ -1,7 +1,17 @@
 import { off, pending, settle } from "./autoSync";
 import { beforeEach, it, expect, vi } from "vitest";
 import { workspace, workspaceKeys } from "./workspace";
-import { loadAuto, writeWorkspace, importLegacy, legacyCount, loadTasks, saveTasks } from "./storage";
+import {
+  loadChildren,
+  loadPreferences,
+  savePreferences,
+  loadAuto,
+  writeWorkspace,
+  importLegacy,
+  legacyCount,
+  loadTasks,
+  saveTasks,
+} from "./storage";
 import { serializeTasks } from "./taskStore";
 import { applyCloud } from "./taskSync";
 import { rescheduleReminders } from "./notify";
@@ -171,4 +181,47 @@ it("移入舊版清單不會上傳", () => {
   writeWorkspace(first, [], enabled);
   importLegacy(first);
   expect(loadAuto(first)).toEqual(enabled);
+});
+
+it("all reminders off cancels schedules without requesting permission", async () => {
+  await rescheduleReminders(sample, { eve: "", day: "", event: "" });
+  expect(clear).toHaveBeenCalledOnce();
+  expect(permission).not.toHaveBeenCalled();
+  expect(schedule).not.toHaveBeenCalled();
+});
+
+it("提醒偏好依帳號隔離，設定損壞時暫停", () => {
+  savePreferences(first, { eve: "", day: "06:30", event: "15" });
+  expect(loadPreferences(first)?.day).toBe("06:30");
+  expect(loadPreferences(second)?.day).toBe("07:30");
+  expect(loadPreferences("guest")?.event).toBe("60");
+  files.set("famigo-reminders-" + first + ".json", '{"day":"99:99"}');
+  expect(loadPreferences(first)).toBeNull();
+});
+
+it("孩子檔案依會員隔離，寫入同步狀態後保留，刪除待辦清除標記", () => {
+  const children = [{ id: "one", name: "測試甲", icon: "🐱", taskIds: [sample[0].id] }];
+  saveTasks(first, sample, "local", children);
+  expect(loadChildren(second)).toEqual([]);
+  expect(loadChildren("guest")).toEqual([]);
+  writeWorkspace(first, sample, off);
+  expect(loadChildren(first)).toEqual(children);
+  expect(JSON.stringify(loadTasks(first))).not.toContain("測試甲");
+  saveTasks(first, []);
+  expect(loadChildren(first)?.[0].taskIds).toEqual([]);
+});
+it("移除孩子檔案後保留原本的待辦，舊檔案可讀取", () => {
+  files.set(workspaceKeys(first).file, serializeTasks(sample));
+  expect(loadChildren(first)).toEqual([]);
+  saveTasks(first, sample, "local", [{ id: "two", name: "測試乙", icon: "🐻", taskIds: [sample[0].id] }]);
+  saveTasks(first, sample, "local", []);
+  expect(loadTasks(first)).toEqual(sample);
+  expect(loadChildren(first)).toEqual([]);
+});
+it("損壞的孩子檔案不被同步寫入覆蓋", () => {
+  const raw = JSON.stringify({ v: 1, tasks: sample, children: [null] });
+  files.set(workspaceKeys(first).file, raw);
+  expect(loadChildren(first)).toBeNull();
+  expect(() => writeWorkspace(first, sample, off)).toThrow();
+  expect(files.get(workspaceKeys(first).file)).toBe(raw);
 });

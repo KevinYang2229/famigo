@@ -4,7 +4,7 @@ type Details = { title: string; date: string; assignee: string | null };
 export type NewShared =
   | ({ action: "create" } & Details)
   | ({ action: "edit"; original: CloudTask } & Details)
-  | { action: "delete"; original: CloudTask };
+  | { action: "delete" | "accept" | "decline"; original: CloudTask };
 export type Directory = {
   members: string[];
   memberDetails?: { id: string; nickname: string }[];
@@ -26,7 +26,16 @@ export async function sharedRequest(
     throw Error("無法核對家庭。");
   const draft = task && "action" in task ? task : undefined;
   if (draft && draft.action !== "create" && !validId(draft.original?.id)) throw Error("無法核對原始待辦。");
-  if (draft && draft.action !== "delete") {
+  const reply = draft && (draft.action === "accept" || draft.action === "decline") ? draft : undefined;
+  if (
+    reply &&
+    (reply.original.done ||
+      !reply.original.assignment?.mine ||
+      reply.original.assignment.state !== "pending" ||
+      !validId(reply.original.assignment.revision))
+  )
+    throw Error("這項指派已無法回覆，請重新整理。");
+  if (draft && "title" in draft) {
     if (!draft.title.trim() || draft.title.length > 500) throw Error("請輸入 1 至 500 字的標題。");
     if (
       draft.date &&
@@ -64,13 +73,11 @@ export async function sharedRequest(
           ? JSON.stringify({ uid, family, id: task.id, previous: task.done, done: !task.done })
           : undefined,
   });
-  if (
-    res.status === 503 &&
-    draft &&
-    draft.action !== "create" &&
-    (await res.json().catch(() => null))?.error === "migration_019"
-  )
-    throw Error("請先套用資料庫更新 019。");
+  if (res.status === 503) {
+    const code = (await res.json().catch(() => null))?.error;
+    if (code === "migration_020") throw Error("請先套用資料庫更新 020。");
+    if (code === "migration_019") throw Error("請先套用資料庫更新 019。");
+  }
   if (res.status === 409)
     throw Error(draft?.action === "create" ? "待辦已存在或成員資格已變動，請重新整理。" : "待辦已變動，請重新整理。");
   if (res.status === 403) throw Error("已無權限，請重新載入家庭清單。");
@@ -109,17 +116,27 @@ export async function sharedRequest(
         named(r.title) &&
         typeof r.owner === "string" &&
         typeof r.date === "string" &&
-        typeof r.done === "boolean",
+        typeof r.done === "boolean" &&
+        (r.assignment == null ||
+          (validId(r.assignment.revision) &&
+            typeof r.assignment.mine === "boolean" &&
+            ["pending", "accepted", "declined"].includes(r.assignment.state))),
     ) ||
     (draft &&
       draft.action !== "create" &&
       (data.action !== draft.action || rows[0].id !== draft.original.id || rows[0].done !== draft.original.done)) ||
-    (draft?.action === "delete" &&
+    (reply &&
+      (rows[0].assignment?.mine !== true ||
+        rows[0].assignment.revision === reply.original.assignment?.revision ||
+        rows[0].assignment.state !== (reply.action === "accept" ? "accepted" : "declined"))) ||
+    ((draft?.action === "delete" || reply) &&
+      draft &&
+      "original" in draft &&
       (rows[0].title !== draft.original.title ||
         rows[0].owner !== draft.original.owner ||
         rows[0].date !== draft.original.date)) ||
     (draft &&
-      draft.action !== "delete" &&
+      "title" in draft &&
       (rows[0].title !== draft.title.trim() ||
         rows[0].date !== draft.date ||
         (draft.action === "create" && rows[0].done) ||

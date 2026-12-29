@@ -34,3 +34,15 @@ it("勾選後即時重算，空清單不除以零", () => {
   expect(sharedSummary([], today, allTasks)).toMatchObject({ total: 0, percent: 0, late: 0 });
   expect(sharedSummary([{ ...rows[0], done: true }], today, allTasks)).toMatchObject({ percent: 100, late: 0 });
 });
+it("待我回覆與已拒絕都不列入完成事項或舊文字標記", () => {
+  const assignment = { revision: "test", mine: true, state: "pending" as const };
+  const tasks = [
+    rows[0]!,
+    { ...rows[1]!, assignment },
+    { ...rows[2]!, assignment },
+    { ...rows[3]!, assignment: { ...assignment, mine: false } },
+    { ...rows[4]!, assignment: { ...assignment, state: "declined" as const }, done: false },
+  ];
+  expect(sharedSummary(tasks, today, { ...allTasks, status: "pending" }).visible.map((t) => t.id)).toEqual(["c"]);
+  expect(sharedSummary(tasks, today, { ...allTasks, status: "declined" }).visible.map((t) => t.id)).toEqual(["e"]);
+});

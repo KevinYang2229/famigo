@@ -1,3 +1,4 @@
+import { colors as C } from "./theme";
 import { useEffect, useState } from "react";
 import { Animated, Easing, Pressable, StyleSheet, Text, View, AccessibilityInfo } from "react-native";
 import { Avatar } from "./Mascot";
@@ -5,11 +6,13 @@ import { displayName, type Profile } from "./mascotProfile";
 import type { Motion } from "./owlMotion";
 
 export function MascotHeader({
+  compact,
   profile,
   motion,
   offline,
   onPress,
 }: {
+  compact: boolean;
   profile: Profile;
   motion?: Motion;
   offline: boolean;
@@ -46,35 +49,41 @@ export function MascotHeader({
   }, [motion, phase]);
   return (
     <View style={s.header}>
-      <View style={s.line} />
+      <Text style={s.brand} numberOfLines={1} adjustsFontSizeToFit>
+        Famigo<Text style={{ color: "#DB8052" }}>.</Text>
+      </Text>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={displayName(profile) + "，開啟角色設定"}
         onPress={onPress}
         style={s.button}
       >
-        <View style={s.disc}>
-          <Animated.View
-            style={[
-              s.ring,
-              offline && { borderColor: "#AF7261" },
-              motion === "think" && {
-                borderTopColor: "#176B60",
-                borderRightColor: "#176B60",
-                transform: [{ rotate: phase.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] }) }],
-              },
-              motion === "reply" && {
-                borderColor: "#176B60",
-                opacity: phase.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.3, 1] }),
-              },
-            ]}
-          />
-          <View pointerEvents="none" style={{ marginTop: -10 }}>
-            <Avatar items={profile.accessories} skin={profile.skin} active motion={motion} />
+        {!compact && (
+          <View style={s.slot}>
+            <View style={s.disc}>
+              <Animated.View
+                style={[
+                  s.ring,
+                  offline && { borderColor: "#AF7261" },
+                  motion === "think" && {
+                    borderTopColor: C.brand,
+                    borderRightColor: C.brand,
+                    transform: [{ rotate: phase.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] }) }],
+                  },
+                  motion === "reply" && {
+                    borderColor: C.brand,
+                    opacity: phase.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.3, 1] }),
+                  },
+                ]}
+              />
+              <View pointerEvents="none" style={{ marginTop: -10 }}>
+                <Avatar items={profile.accessories} skin={profile.skin} active motion={motion} />
+              </View>
+            </View>
           </View>
-        </View>
+        )}
         <View style={s.name}>
-          <View style={[s.dot, { backgroundColor: offline ? "#B45309" : "#188572" }]} />
+          <View style={[s.dot, { backgroundColor: offline ? C.warn : C.leaf }]} />
           <Text numberOfLines={1} style={s.label}>
             {displayName(profile)}
             {motion === "think" ? " · 思考中" : offline ? " · 離線" : ""}
@@ -85,23 +94,23 @@ export function MascotHeader({
   );
 }
 const s = StyleSheet.create({
-  header: { alignItems: "center", paddingTop: 13, paddingBottom: 3 },
-  line: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 54,
-    borderBottomWidth: 1,
-    borderColor: "#DAE7E3",
-    backgroundColor: "white",
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: 20,
+    paddingVertical: 6,
   },
-  button: { alignItems: "center", maxWidth: "90%" },
+  brand: { flexShrink: 0, color: C.brand, fontSize: 28, fontWeight: "900", letterSpacing: -1.1 },
+  button: { flexDirection: "row-reverse", alignItems: "center", flexShrink: 1, gap: 8, minHeight: 48 },
+  slot: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  name: { flexDirection: "row", gap: 6, alignItems: "center", flexShrink: 1 },
   disc: {
+    transform: [{ scale: 0.54 }],
     width: 72,
     height: 72,
     borderRadius: 36,
-    backgroundColor: "#D5EFE8",
+    backgroundColor: C.peach,
     alignItems: "center",
     justifyContent: "center",
     shadowColor: "#203C36",
@@ -110,19 +119,7 @@ const s = StyleSheet.create({
     shadowOpacity: 0.16,
     elevation: 3,
   },
-  ring: { position: "absolute", width: 78, height: 78, borderRadius: 39, borderWidth: 2, borderColor: "#A8D6CA" },
-  name: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 6,
-    marginTop: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#DAE7E3",
-    backgroundColor: "white",
-  },
+  ring: { position: "absolute", width: 78, height: 78, borderRadius: 39, borderWidth: 2, borderColor: C.peach },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  label: { color: "#164E44", fontSize: 13, fontWeight: "600", flexShrink: 1 },
+  label: { color: C.soft, fontSize: 13, fontWeight: "600", flexShrink: 1 },
 });

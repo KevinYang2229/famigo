@@ -1,3 +1,4 @@
+import { colors as C } from "./theme";
 import type { Task } from "@famigo/core/src/review";
 import type { AuthClient } from "@supabase/auth-js";
 import { useEffect, useRef, useState } from "react";
@@ -137,6 +138,6 @@ export function AutoUpload({
 }
 const s = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 },
-  label: { fontWeight: "600", color: "#172B29" },
-  note: { fontSize: 14, lineHeight: 22, color: "#4A5C59" },
+  label: { fontWeight: "600", color: C.ink },
+  note: { fontSize: 14, lineHeight: 22, color: C.soft },
 });

@@ -1,3 +1,4 @@
+import { colors as C } from "./theme";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, TextInput, View, StyleSheet } from "react-native";
 import type { AuthClient } from "@supabase/auth-js";
@@ -146,12 +147,12 @@ export function InvitePanel({
 const s = StyleSheet.create({
   box: { gap: 10 },
   row: { flexDirection: "row", gap: 10, flexWrap: "wrap" },
-  button: { borderRadius: 14, padding: 12, backgroundColor: "#E7F4F0" },
-  active: { backgroundColor: "#126554" },
-  label: { color: "#126554", fontWeight: "600", fontSize: 16, paddingVertical: 3 },
+  button: { borderRadius: 14, padding: 12, backgroundColor: C.peach },
+  active: { backgroundColor: C.brand },
+  label: { color: C.brand, fontWeight: "600", fontSize: 16, paddingVertical: 3 },
   white: { color: "white", fontSize: 16, fontWeight: "600", paddingVertical: 3 },
-  note: { color: "#4A5C59", fontSize: 14, lineHeight: 21 },
-  code: { padding: 12, borderRadius: 12, backgroundColor: "#F0F5F3", color: "#172B29", fontSize: 16 },
-  danger: { color: "#A03930", paddingVertical: 8 },
-  input: { padding: 12, borderRadius: 12, borderWidth: 1, borderColor: "#B5CBC5", color: "#172B29", fontSize: 16 },
+  note: { color: C.soft, fontSize: 14, lineHeight: 21 },
+  code: { padding: 12, borderRadius: 12, backgroundColor: C.bg, color: C.ink, fontSize: 16 },
+  danger: { color: C.danger, paddingVertical: 8 },
+  input: { padding: 12, borderRadius: 12, borderWidth: 1, borderColor: C.outline, color: C.ink, fontSize: 16 },
 });
