@@ -1,3 +1,4 @@
+import { DailyBrief } from "./DailyBrief";
 import { ownerIcons } from "./memberIcons";
 import { MemberAvatar, readIcon } from "./MemberAvatar";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -207,6 +208,20 @@ export function FamilyHome({ auth, uid, base, today, active, disabled }: Props) 
               <Text style={[s.note, !!feed.summary.late && { color: C.warn }]}>
                 逾期 {feed.summary.late} 件 · 待我回覆 {feed.summary.pending} 件
               </Text>
+              {active && (
+                <DailyBrief
+                  key={snapshot.family + today}
+                  base={base}
+                  auth={auth}
+                  today={today}
+                  disabled={disabled || saving}
+                  space={{
+                    uid,
+                    family: snapshot.family,
+                    label: snapshot.choices.find((f) => f.id === snapshot.family)!.label,
+                  }}
+                />
+              )}
               {!!feed.unread && button("查看 " + feed.unread + " 則未讀通知", () => setMode("inbox"), true)}
             </View>
           )}
