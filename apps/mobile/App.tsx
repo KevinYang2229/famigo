@@ -1,3 +1,6 @@
+import { MascotHeader } from "./src/MascotHeader";
+import { MascotSettings, useMascot } from "./src/Mascot";
+import { displayName } from "./src/mascotProfile";
 /**
  * Famigo 自用版（D-14，docs/poc/B-share-poc-plan.md）：
  * 待辦清單 → 整理新通知（分享進來／拍照／選照片／貼文字）→ 家長確認 → 存成待辦（預設存在手機，可逐筆同步）。
@@ -90,6 +93,7 @@ function Locked({ member }: { member: Member }) {
 function Workspace({ member, scope }: { member: Member; scope: Scope }) {
   const [tasks, setTasks] = useState(() => loadTasks(scope));
   const [legacy, setLegacy] = useState(() => (scope === "guest" ? 0 : legacyCount()));
+  const mascot = useMascot(scope);
   const [tab, setTab] = useState<Tab>("home");
   const [screen, setScreen] = useState<Screen>({ k: "list" });
   const [source, setSource] = useState<Source | null>(null);
@@ -167,6 +171,7 @@ function Workspace({ member, scope }: { member: Member; scope: Scope }) {
       <StatusBar style="dark" />
       {screen.k === "list" && (
         <TaskScreen
+          mascot={mascot}
           tab={tab}
           select={setTab}
           member={member}
@@ -221,6 +226,7 @@ function Workspace({ member, scope }: { member: Member; scope: Scope }) {
 /* ───────── 待辦清單 ───────── */
 
 function TaskScreen({
+  mascot,
   tab,
   select,
   member,
@@ -231,6 +237,7 @@ function TaskScreen({
   onEdit,
   onChange,
 }: {
+  mascot: ReturnType<typeof useMascot>;
   tab: Tab;
   select: (tab: Tab) => void;
   member: Member;
@@ -256,9 +263,26 @@ function TaskScreen({
       { text: "刪除", style: "destructive", onPress: () => onChange(removeTask(tasks, t.id)) },
     ]);
 
+  const [chatMotion, setChatMotion] = useState<"think" | "reply">();
+  useEffect(() => {
+    if (chatMotion !== "reply") return;
+    const timer = setTimeout(() => setChatMotion(undefined), 1150);
+    return () => clearTimeout(timer);
+  }, [chatMotion]);
+  const [reaction, reactTo] = useState<{ mode: "wave" | "cheer"; tab: Tab }>();
+  useEffect(() => {
+    if (!reaction) return;
+    const timer = setTimeout(() => reactTo(undefined), reaction.mode === "cheer" ? 1100 : 1400);
+    return () => clearTimeout(timer);
+  }, [reaction]);
+  function toggle(t: Task) {
+    if (onChange(toggleTask(tasks, t.id)) && !t.done && mascot.profile.skin === "owl") reactTo({ mode: "cheer", tab });
+  }
   const summary = homeSummary(tasks, today);
   const panel = (section: "family" | "chat" | "account") => (
     <MemberPanel
+      onMotion={setChatMotion}
+      profile={mascot.profile}
       section={section}
       member={member}
       tasks={tasks}
@@ -273,16 +297,29 @@ function TaskScreen({
   const pageStyle = (id: Tab) => ({ flex: 1, display: tab === id ? ("flex" as const) : ("none" as const) });
   return (
     <>
+      <MascotHeader
+        profile={mascot.profile}
+        motion={chatMotion ?? reaction?.mode}
+        offline={member.state === "offline"}
+        onPress={() => {
+          reactTo({ mode: "wave", tab });
+          select("account");
+        }}
+      />
       <ScrollView style={pageStyle("home")} contentContainerStyle={s.body}>
         <View style={s.header}>
           <Text style={s.brand}>Famigo</Text>
           <Text style={s.small}>{formatDate(today, today)}</Text>
         </View>
         <View style={{ backgroundColor: C.brand, padding: 20, borderRadius: 22, gap: 16 }}>
-          <Text style={{ color: "#DAF1EB", fontSize: 15 }}>
-            {member.state === "guest" ? "訪客清單 · 此裝置共用" : "個人待辦"}
-          </Text>
-          <Text style={{ color: "white", fontWeight: "700", fontSize: 24 }}>今天有 {summary.today} 件待辦</Text>
+          <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
+            <View style={{ flex: 1, gap: 6 }}>
+              <Text style={{ color: "#DAF1EB", fontSize: 15 }}>
+                {displayName(mascot.profile)} · {member.state === "guest" ? "訪客清單" : "個人待辦"}
+              </Text>
+              <Text style={{ color: "white", fontWeight: "700", fontSize: 21 }}>今天有 {summary.today} 件待辦</Text>
+            </View>
+          </View>
           <Text style={{ color: "white", fontSize: 16 }}>
             已逾期 {summary.late} 件　·　共 {summary.pending} 件未完成
           </Text>
@@ -290,6 +327,7 @@ function TaskScreen({
         <Pressable accessibilityRole="button" onPress={onNew} style={s.primary}>
           <Text style={s.primaryText}>＋ 整理新通知</Text>
         </Pressable>
+        {member.state === "guest" && <Text style={s.small}>訪客清單及角色設定由此裝置共用。</Text>}
         {member.state !== "connected" && (
           <Pressable accessibilityRole="button" style={s.card} onPress={account}>
             <Text style={s.link}>
@@ -311,7 +349,7 @@ function TaskScreen({
             key={t.id}
             t={t}
             today={today}
-            onToggle={() => onChange(toggleTask(tasks, t.id))}
+            onToggle={() => toggle(t)}
             onEdit={() => onEdit(t.id)}
             onDelete={() => confirmDelete(t)}
           />
@@ -340,7 +378,7 @@ function TaskScreen({
                   key={t.id}
                   t={t}
                   today={today}
-                  onToggle={() => onChange(toggleTask(tasks, t.id))}
+                  onToggle={() => toggle(t)}
                   onEdit={() => onEdit(t.id)}
                   onDelete={() => confirmDelete(t)}
                 />
@@ -363,6 +401,7 @@ function TaskScreen({
           <Text style={s.title}>{tabs[id]}</Text>
           {id === "account" ? (
             <>
+              <MascotSettings model={mascot} />
               {panel(id)}
               {member.state === "guest" && <Text style={s.small}>訪客清單 · 此裝置共用，登入後將切換至個人清單。</Text>}
               {member.state === "offline" && <Text style={s.small}>目前使用本機資料，連線後請重新驗證。</Text>}

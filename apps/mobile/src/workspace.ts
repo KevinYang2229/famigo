@@ -10,6 +10,7 @@ export function workspace(state: Membership | "guest", uid: string, verified: st
 
 export function workspaceKeys(scope: Scope) {
   return {
+    mascot: `famigo.mascot.${scope}`,
     file: `famigo-tasks-${scope}.json`,
     invite: `famigo.invite.${scope}`,
     consent: `famigo.consent.${scope}`,

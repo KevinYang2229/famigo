@@ -1,3 +1,4 @@
+import { displayName, welcome, type Profile } from "./mascotProfile";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, TextInput, View, StyleSheet } from "react-native";
 import type { AuthClient } from "@supabase/auth-js";
@@ -13,12 +14,16 @@ const errors: Record<number, string> = {
   503: "助理尚未就緒，請稍後再試。",
 };
 export function FamilyChat({
+  onMotion,
+  profile,
   auth,
   uid,
   base,
   onAdd,
   disabled,
 }: {
+  onMotion?: (motion?: "think" | "reply") => void;
+  profile: Profile;
   auth: InstanceType<typeof AuthClient>;
   uid: string;
   base: string;
@@ -28,15 +33,24 @@ export function FamilyChat({
   const [input, setInput] = useState("");
   const [history, setHistory] = useState<Turn[]>([]);
   const [drafts, setDrafts] = useState<Candidate[]>([]);
+  useEffect(() => () => onMotion?.(), [onMotion]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [open, setOpen] = useState(true);
   const active = useRef<AbortController | null>(null);
-  useEffect(() => () => active.current?.abort(), []);
+  useEffect(
+    () => () => {
+      active.current?.abort();
+      active.current = null;
+    },
+    [],
+  );
   async function send() {
     if (disabled || active.current || !input.trim() || drafts.length) return;
     const control = new AbortController();
     active.current = control;
+    let answered = false;
+    onMotion?.("think");
     setBusy(true);
     setMessage("");
     const timer = setTimeout(() => control.abort(), 100000);
@@ -53,6 +67,7 @@ export function FamilyChat({
         setMessage(errors[result] || "無法取得回覆，請稍後再試。");
         return;
       }
+      answered = true;
       setInput("");
       setHistory([...history, { question: input.trim(), answer: result.reply }].slice(-6));
       setDrafts(result.drafts);
@@ -62,6 +77,7 @@ export function FamilyChat({
     } finally {
       clearTimeout(timer);
       if (control.signal.aborted) setMessage("提問已中止，可能仍會扣除次數。");
+      if (active.current === control) onMotion?.(answered && !control.signal.aborted ? "reply" : undefined);
       active.current = null;
       setBusy(false);
     }
@@ -74,11 +90,14 @@ export function FamilyChat({
         onPress={() => setOpen(!open)}
         style={s.bar}
       >
-        <Text style={s.heading}>家庭助理</Text>
+        <View style={{ flex: 1, flexDirection: "row", gap: 10, alignItems: "center" }}>
+          <Text style={[s.heading, { flex: 1 }]}>{displayName(profile)}</Text>
+        </View>
         <Text style={s.link}>{open ? "收合" : "開始對話"}</Text>
       </Pressable>
       {open && (
         <>
+          {!history.length && <Text style={s.answer}>{welcome(profile)}</Text>}
           <Text style={s.note}>
             只查詢本人空間最新 100 筆雲端待辦。未上傳的待辦可透過「我的 → 待辦同步」上傳。送出會提供問題與最近 6 輪對話給
             AI，並使用提問額度。切換分頁保留對話，進入待辦編輯、整理通知或登出後會清除。
@@ -96,7 +115,9 @@ export function FamilyChat({
               {message}
             </Text>
           )}
-          {!!drafts.length && <Text style={s.note}>請核對後逐筆加入手機清單。負責人僅供參考。啟用自動上傳後，確認加入的待辦也會上傳。</Text>}
+          {!!drafts.length && (
+            <Text style={s.note}>請核對後逐筆加入手機清單。負責人僅供參考。啟用自動上傳後，確認加入的待辦也會上傳。</Text>
+          )}
           {drafts.map((d, i) => (
             <View key={i} style={s.draft}>
               <Text style={s.heading}>{d.title}</Text>
@@ -140,6 +161,7 @@ export function FamilyChat({
                   onPress={() => {
                     setHistory([]);
                     setMessage("");
+                    onMotion?.();
                     setInput("");
                   }}
                 >

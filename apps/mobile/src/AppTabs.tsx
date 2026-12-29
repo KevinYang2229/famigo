@@ -1,5 +1,5 @@
 import { Keyboard, View, Text, Pressable, StyleSheet } from "react-native";
-export const tabs = { home: "首頁", tasks: "待辦", family: "家庭", chat: "AI 助理", account: "我的" } as const;
+export const tabs = { home: "首頁", tasks: "待辦", chat: "AI 助理", family: "家庭", account: "我的" } as const;
 export type Tab = keyof typeof tabs;
 
 function TabIcon({ tab, color }: { tab: Tab; color: string }) {

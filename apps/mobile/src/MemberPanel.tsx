@@ -1,3 +1,4 @@
+import { initial, type Profile } from "./mascotProfile";
 import { SharedPanel } from "./SharedPanel";
 import { AutoUpload } from "./AutoUpload";
 import { SyncPanel } from "./SyncPanel";
@@ -169,12 +170,16 @@ export function useMembership() {
 
 export function MemberPanel({
   member,
+  onMotion,
+  profile = initial,
   locked = false,
   section = "account",
   onAdd,
   tasks,
   onChange,
 }: {
+  onMotion?: (motion?: "think" | "reply") => void;
+  profile?: Profile;
   locked?: boolean;
   section?: "account" | "family" | "chat";
   member: ReturnType<typeof useMembership>;
@@ -207,7 +212,16 @@ export function MemberPanel({
         {section === "family" ? (
           <SharedPanel key={"shared" + uid} uid={uid} auth={auth} base={platform} disabled={busy} />
         ) : (
-          <FamilyChat key={uid} uid={uid} auth={auth} base={platform} disabled={busy} onAdd={onAdd} />
+          <FamilyChat
+            onMotion={onMotion}
+            profile={profile}
+            key={uid}
+            uid={uid}
+            auth={auth}
+            base={platform}
+            disabled={busy}
+            onAdd={onAdd}
+          />
         )}
       </View>
     );
