@@ -1,3 +1,4 @@
+import { AssignmentPush, clearPushUnless } from "./AssignmentPush";
 import { FamilyHome } from "./FamilyHome";
 import { colors as C, cardSurface } from "./theme";
 import { memberNotice } from "./memberNotice";
@@ -57,6 +58,7 @@ export function useMembership() {
     setMessage("");
     try {
       if (action === "logout") {
+        await clearPushUnless().catch(()=>undefined);
         const { error } = await auth.signOut({ scope: "local" });
         if (error) throw error;
         setVerified("");
@@ -94,6 +96,7 @@ export function useMembership() {
         return;
       }
       if (!data.session) {
+        void clearPushUnless().catch(()=>undefined);
         setVerified("");
         setUid("");
         setAccount("");
@@ -102,6 +105,7 @@ export function useMembership() {
       }
       const result = await checkMembership(platform, data.session.access_token, data.session.user.id);
       if (ticket !== epoch.current) return;
+      void clearPushUnless(result==="connected"||result==="offline"?data.session.user.id:undefined).catch(()=>undefined);
       setAccount(data.session.user.email || data.session.user.id);
       setUid(data.session.user.id);
       if (result === "connected") setVerified(data.session.user.id);
@@ -135,6 +139,7 @@ export function useMembership() {
       data: { subscription },
     } = auth.onAuthStateChange((event) => {
       if (event === "SIGNED_OUT") {
+        void clearPushUnless().catch(()=>undefined);
         epoch.current++;
         setVerified("");
         setUid("");
@@ -317,6 +322,9 @@ export function MemberPanel({
             </Text>
           )}
         </>
+      )}
+      {!locked && state === "connected" && uid && member.verified === uid && (
+        <AssignmentPush key={"push"+uid} uid={uid} auth={auth} disabled={busy}/>
       )}
       {!locked && state === "connected" && uid && member.verified === uid && (
         <AutoUpload
